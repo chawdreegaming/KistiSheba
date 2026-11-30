@@ -9,6 +9,8 @@ const cors = require("cors");
 const compression = require("compression");
 const rateLimit = require("express-rate-limit");
 
+const authRoutes = require("./routes/auth.routes");
+
 const app = express();
 
 const PORT = Number(process.env.PORT) || 5000;
@@ -36,6 +38,7 @@ app.use(express.urlencoded({
   limit: "1mb"
 }));
 
+// API Rate Limiting
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 300,
@@ -49,7 +52,10 @@ const apiLimiter = rateLimit({
 
 app.use("/api", apiLimiter);
 
-// Health check
+// Main API routes
+app.use("/api/auth", authRoutes);
+
+// Server health check
 app.get("/", (req, res) => {
   res.json({
     success: true,
@@ -59,7 +65,7 @@ app.get("/", (req, res) => {
   });
 });
 
-// API status
+// API health check
 app.get("/api/health", (req, res) => {
   res.status(200).json({
     success: true,
@@ -68,7 +74,7 @@ app.get("/api/health", (req, res) => {
   });
 });
 
-// 404 handler
+// API 404 handler
 app.use("/api", (req, res) => {
   res.status(404).json({
     success: false,

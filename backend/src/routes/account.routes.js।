@@ -1,0 +1,110 @@
+
+"use strict";
+
+const express = require("express");
+
+const { pool } = require("../config/database");
+const { authenticateToken } = require("../middleware/auth");
+
+const router = express.Router();
+
+// ============================================
+// GET MY ACCOUNT
+// GET /api/account/me
+// ============================================
+
+router.get("/me", authenticateToken, async (req, res) => {
+  const { userId, tenantId } = req.user;
+
+  if (!tenantId) {
+    return res.status(403).json({
+      success: false,
+      message: "No showroom is associated with this account."
+    });
+  }
+
+  try {
+    const result = await pool.query(
+      `SELECT
+        u.id AS user_id,
+        u.full_name,
+        u.phone,
+        u.email,
+        u.profile_image_url,
+        u.status AS user_status,
+        tm.role,
+        tm.status AS membership_status,
+        t.id AS tenant_id,
+        t.name AS showroom_name,
+        t.slug AS showroom_slug,
+        t.logo_url,
+        t.phone AS showroom_phone,
+        t.email AS showroom_email,
+        t.address AS showroom_address,
+        t.status AS showroom_status
+      FROM users u
+      INNER JOIN tenant_memberships tm
+        ON tm.user_id = u.id
+      INNER JOIN tenants t
+        ON t.id = tm.tenant_id
+      WHERE u.id = $1
+        AND t.id = $2
+      LIMIT 1`,
+      [userId, tenantId]
+    );
+
+    if (result.rowCount === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Account or showroom membership not found."
+      });
+    }
+
+    const account = result.rows[0];
+
+    if (
+      account.user_status !== "active" ||
+      account.membership_status !== "active" ||
+      account.showroom_status !== "active"
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "Your account or showroom access is not active."
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Account information retrieved successfully.",
+      data: {
+        user: {
+          id: account.user_id,
+          fullName: account.full_name,
+          phone: account.phone,
+          email: account.email,
+          profileImage: account.profile_image_url,
+          role: account.role
+        },
+        showroom: {
+          id: account.tenant_id,
+          name: account.showroom_name,
+          slug: account.showroom_slug,
+          logo: account.logo_url,
+          phone: account.showroom_phone,
+          email: account.showroom_email,
+          address: account.showroom_address
+        }
+      }
+    });
+
+  } catch (error) {
+    console.error("Account API error:", error.message);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to retrieve account information."
+    });
+  }
+});
+
+module.exports = router;

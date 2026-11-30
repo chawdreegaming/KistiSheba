@@ -1,22 +1,27 @@
 
 "use strict";
 
-// Load environment variables before importing database.js
+// ============================================
+// KISTISHEBA DATABASE MIGRATION RUNNER
+// ============================================
+
+// Load environment variables first.
 require("dotenv").config();
 
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 
-const pool = require("../../config/database");
+// Correct database import path.
+const pool = require("../config/database");
 
 const MIGRATIONS_DIR = path.join(__dirname, "migrations");
 
-// PostgreSQL advisory lock ID for KistiSheba migrations.
+// PostgreSQL advisory lock ID.
 const MIGRATION_LOCK_ID = 82736491;
 
 /**
- * Calculate SHA-256 checksum of migration content.
+ * Generate SHA-256 checksum for migration file.
  */
 function getChecksum(content) {
   return crypto
@@ -26,22 +31,26 @@ function getChecksum(content) {
 }
 
 /**
- * Remove the outer BEGIN and COMMIT statements.
+ * Remove migration-level BEGIN and COMMIT statements.
  *
- * The runner manages the transaction itself so that
- * migration SQL and migration history are committed together.
+ * The migration runner controls the transaction itself.
+ * This ensures migration SQL and migration history
+ * are committed together.
  */
 function removeOuterTransaction(sql) {
   let result = sql.trim();
 
+  // Remove BEGIN only when it is the first SQL statement.
   result = result.replace(/^BEGIN\s*;\s*/i, "");
+
+  // Remove COMMIT only when it is the final statement.
   result = result.replace(/\s*COMMIT\s*;\s*$/i, "");
 
-  return result;
+  return result.trim();
 }
 
 /**
- * Read and validate migration files.
+ * Read migration files in ascending order.
  */
 function getMigrationFiles() {
   if (!fs.existsSync(MIGRATIONS_DIR)) {
@@ -52,9 +61,26 @@ function getMigrationFiles() {
 
   const files = fs.readdirSync(MIGRATIONS_DIR);
 
-  return files
+  const migrationFiles = files
     .filter((file) => /^\d{3}_[a-z0-9_]+\.sql$/i.test(file))
     .sort();
+
+  // Prevent duplicate migration numbers.
+  const migrationNumbers = new Set();
+
+  for (const file of migrationFiles) {
+    const number = file.substring(0, 3);
+
+    if (migrationNumbers.has(number)) {
+      throw new Error(
+        `Duplicate migration number detected: ${number}`
+      );
+    }
+
+    migrationNumbers.add(number);
+  }
+
+  return migrationFiles;
 }
 
 /**
@@ -64,11 +90,34 @@ async function createMigrationTable(client) {
   await client.query(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
       id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+
       migration_name VARCHAR(255) NOT NULL UNIQUE,
+
       checksum CHAR(64) NOT NULL,
+
       applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
   `);
+}
+
+/**
+ * Check whether a migration has already been applied.
+ */
+async function getAppliedMigration(client, file) {
+  const result = await client.query(
+    `
+      SELECT
+        migration_name,
+        checksum,
+        applied_at
+      FROM schema_migrations
+      WHERE migration_name = $1
+      LIMIT 1
+    `,
+    [file]
+  );
+
+  return result.rows[0] || null;
 }
 
 /**
@@ -76,6 +125,10 @@ async function createMigrationTable(client) {
  */
 async function applyMigration(client, file) {
   const filePath = path.join(MIGRATIONS_DIR, file);
+
+  if (!fs.existsSync(filePath)) {
+    throw new Error(`Migration file not found: ${file}`);
+  }
 
   const originalSql = fs.readFileSync(filePath, "utf8");
 
@@ -85,38 +138,37 @@ async function applyMigration(client, file) {
 
   const checksum = getChecksum(originalSql);
 
-  const existing = await client.query(
-    `
-      SELECT migration_name, checksum
-      FROM schema_migrations
-      WHERE migration_name = $1
-      LIMIT 1
-    `,
-    [file]
-  );
+  // Check migration history.
+  const existing = await getAppliedMigration(client, file);
 
-  if (existing.rows.length > 0) {
-    const previousChecksum = existing.rows[0].checksum.trim();
+  if (existing) {
+    const previousChecksum = existing.checksum.trim();
 
     if (previousChecksum !== checksum) {
       throw new Error(
         `Migration checksum mismatch: ${file}. ` +
-        "An already-applied migration was modified."
+        "This migration was already applied but its contents changed. " +
+        "Create a new migration instead of modifying an applied file."
       );
     }
 
     console.log(`[SKIP] ${file} already applied.`);
+
     return false;
   }
 
   const sql = removeOuterTransaction(originalSql);
+
+  if (!sql) {
+    throw new Error(`No executable SQL found in ${file}`);
+  }
 
   console.log(`[RUN] ${file}`);
 
   await client.query("BEGIN");
 
   try {
-    // Execute the complete migration on the same connection.
+    // Execute the complete migration on this connection.
     await client.query(sql);
 
     // Save migration history in the same transaction.
@@ -147,24 +199,29 @@ async function applyMigration(client, file) {
       );
     }
 
+    error.message = `Migration ${file} failed: ${error.message}`;
+
     throw error;
   }
 }
 
 /**
- * Main migration runner.
+ * Main migration process.
  */
 async function runMigrations() {
-  const client = await pool.getClient();
-
+  let client;
   let lockAcquired = false;
 
   try {
-    console.log("==================================");
-    console.log("KistiSheba Database Migration");
-    console.log("==================================");
+    console.log("");
+    console.log("======================================");
+    console.log("       KISTISHEBA MIGRATION");
+    console.log("======================================");
 
-    // Prevent two migration processes from running together.
+    // Get one dedicated PostgreSQL connection.
+    client = await pool.getClient();
+
+    // Prevent concurrent migration processes.
     await client.query(
       "SELECT pg_advisory_lock($1)",
       [MIGRATION_LOCK_ID]
@@ -172,70 +229,104 @@ async function runMigrations() {
 
     lockAcquired = true;
 
+    console.log("[LOCK] Migration lock acquired.");
+
+    // Create migration history table.
     await createMigrationTable(client);
 
+    // Read migration files.
     const migrationFiles = getMigrationFiles();
 
     if (migrationFiles.length === 0) {
-      console.log("No migration files found.");
+      console.log("[INFO] No migration files found.");
       return;
     }
 
     console.log(
-      `Found ${migrationFiles.length} migration file(s).`
+      `[INFO] Found ${migrationFiles.length} migration file(s).`
     );
 
     let appliedCount = 0;
+    let skippedCount = 0;
 
+    // Execute migrations in order.
     for (const file of migrationFiles) {
       const applied = await applyMigration(client, file);
 
       if (applied) {
         appliedCount++;
+      } else {
+        skippedCount++;
       }
     }
 
-    console.log("----------------------------------");
-    console.log(`New migrations applied: ${appliedCount}`);
-    console.log("Migration process completed.");
-    console.log("----------------------------------");
+    console.log("");
+    console.log("======================================");
+    console.log("       MIGRATION COMPLETED");
+    console.log("======================================");
+    console.log(`Applied: ${appliedCount}`);
+    console.log(`Skipped: ${skippedCount}`);
+    console.log("======================================");
 
   } finally {
-    if (lockAcquired) {
+    // Release advisory lock before releasing connection.
+    if (client && lockAcquired) {
       try {
         await client.query(
           "SELECT pg_advisory_unlock($1)",
           [MIGRATION_LOCK_ID]
         );
+
+        console.log("[LOCK] Migration lock released.");
+
       } catch (error) {
         console.error(
-          "[MIGRATION UNLOCK ERROR]",
+          "[LOCK RELEASE ERROR]",
           error.message
         );
       }
     }
 
-    client.release();
+    if (client) {
+      client.release();
+    }
   }
 }
 
 /**
- * Start migration process.
+ * Start migration runner and close the connection pool.
  */
-runMigrations()
-  .catch((error) => {
-    console.error("MIGRATION FAILED:", error.message);
-    process.exitCode = 1;
-  })
-  .finally(async () => {
+async function main() {
+  let exitCode = 0;
+
+  try {
+    await runMigrations();
+
+  } catch (error) {
+    console.error("");
+    console.error("======================================");
+    console.error("       MIGRATION FAILED");
+    console.error("======================================");
+    console.error(error.message);
+    console.error("======================================");
+
+    exitCode = 1;
+
+  } finally {
     try {
-      await pool.end();
+      await pool.closeDatabaseConnection();
+
     } catch (error) {
       console.error(
-        "Database shutdown error:",
+        "[DATABASE SHUTDOWN ERROR]",
         error.message
       );
 
-      process.exitCode = 1;
+      exitCode = 1;
     }
-  });
+  }
+
+  process.exitCode = exitCode;
+}
+
+main();

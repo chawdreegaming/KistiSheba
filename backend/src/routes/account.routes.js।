@@ -6,12 +6,17 @@ const express = require("express");
 const { pool } = require("../config/database");
 const { authenticateToken } = require("../middleware/auth");
 
+const {
+  isValidText,
+  normalizeEmail
+} = require("../utils/validation");
+
 const router = express.Router();
 
-// ============================================
+// =====================================================
 // GET MY ACCOUNT
 // GET /api/account/me
-// ============================================
+// =====================================================
 
 router.get("/me", authenticateToken, async (req, res) => {
   const { userId, tenantId } = req.user;
@@ -103,6 +108,165 @@ router.get("/me", authenticateToken, async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Unable to retrieve account information."
+    });
+  }
+});
+
+// =====================================================
+// UPDATE MY ACCOUNT
+// PATCH /api/account/me
+// =====================================================
+
+router.patch("/me", authenticateToken, async (req, res) => {
+  const { userId, tenantId } = req.user;
+
+  if (!tenantId) {
+    return res.status(403).json({
+      success: false,
+      message: "No showroom is associated with this account."
+    });
+  }
+
+  const body = req.body || {};
+
+  const allowedFields = [
+    "fullName",
+    "email",
+    "profileImage"
+  ];
+
+  const providedFields = Object.keys(body);
+
+  if (
+    providedFields.length === 0 ||
+    providedFields.some(field => !allowedFields.includes(field))
+  ) {
+    return res.status(400).json({
+      success: false,
+      message: "Please provide valid profile fields."
+    });
+  }
+
+  const updates = [];
+  const values = [];
+
+  if (Object.prototype.hasOwnProperty.call(body, "fullName")) {
+    if (!isValidText(body.fullName, 2, 180)) {
+      return res.status(400).json({
+        success: false,
+        message: "Please enter a valid full name."
+      });
+    }
+
+    values.push(body.fullName.trim());
+    updates.push(`full_name = $${values.length}`);
+  }
+
+  if (Object.prototype.hasOwnProperty.call(body, "email")) {
+    let email = null;
+
+    if (body.email !== null && body.email !== "") {
+      email = normalizeEmail(body.email);
+
+      if (!email) {
+        return res.status(400).json({
+          success: false,
+          message: "Please enter a valid email address."
+        });
+      }
+    }
+
+    values.push(email);
+    updates.push(`email = $${values.length}`);
+  }
+
+  if (Object.prototype.hasOwnProperty.call(body, "profileImage")) {
+    const image = body.profileImage;
+
+    if (
+      image !== null &&
+      (
+        typeof image !== "string" ||
+        image.length > 2048 ||
+        !/^https:\/\/[^\s]+$/i.test(image)
+      )
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Please provide a valid HTTPS profile image URL."
+      });
+    }
+
+    values.push(image);
+    updates.push(`profile_image_url = $${values.length}`);
+  }
+
+  values.push(userId);
+  const userIdPosition = values.length;
+
+  values.push(tenantId);
+  const tenantIdPosition = values.length;
+
+  try {
+    const result = await pool.query(
+      `UPDATE users AS u
+       SET ${updates.join(", ")},
+           updated_at = NOW()
+       WHERE u.id = $${userIdPosition}
+         AND u.status = 'active'
+         AND EXISTS (
+           SELECT 1
+           FROM tenant_memberships tm
+           INNER JOIN tenants t
+             ON t.id = tm.tenant_id
+           WHERE tm.user_id = u.id
+             AND tm.tenant_id = $${tenantIdPosition}
+             AND tm.status = 'active'
+             AND t.status = 'active'
+         )
+       RETURNING
+         u.id,
+         u.full_name,
+         u.phone,
+         u.email,
+         u.profile_image_url`,
+      values
+    );
+
+    if (result.rowCount === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Active account or showroom membership not found."
+      });
+    }
+
+    const user = result.rows[0];
+
+    return res.status(200).json({
+      success: true,
+      message: "Profile updated successfully.",
+      data: {
+        id: user.id,
+        fullName: user.full_name,
+        phone: user.phone,
+        email: user.email,
+        profileImage: user.profile_image_url
+      }
+    });
+
+  } catch (error) {
+    console.error("Profile update error:", error.message);
+
+    if (error.code === "23505") {
+      return res.status(409).json({
+        success: false,
+        message: "This email address is already in use."
+      });
+    }
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to update profile."
     });
   }
 });

@@ -1,17 +1,99 @@
 
 "use strict";
 
+require("dotenv").config();
+
 const fs = require("fs");
 const path = require("path");
-
 const { pool } = require("../config/database");
 
-const MIGRATION_VERSION = "001_initial_schema";
-const MIGRATION_FILE = path.join(__dirname, "schema.sql");
 const MIGRATION_LOCK_ID = 2026113001;
 
-async function runMigration() {
+const migrations = [
+  {
+    version: "001_initial_schema",
+    file: path.join(__dirname, "schema.sql")
+  }
+];
+
+const migrationsDirectory = path.join(__dirname, "migrations");
+
+function removeTransactionStatements(sql) {
+  return sql
+    .replace(/^\s*BEGIN\s*;\s*/i, "")
+    .replace(/\s*COMMIT\s*;\s*$/i, "");
+}
+
+function getMigrationFiles() {
+  if (!fs.existsSync(migrationsDirectory)) {
+    return [];
+  }
+
+  const files = fs
+    .readdirSync(migrationsDirectory)
+    .filter((file) => file.endsWith(".sql"))
+    .sort();
+
+  return files.map((file) => ({
+    version: file.replace(/\.sql$/i, ""),
+    file: path.join(migrationsDirectory, file)
+  }));
+}
+
+async function ensureMigrationTable(client) {
+  await client.query(`
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      id BIGSERIAL PRIMARY KEY,
+      version VARCHAR(255) NOT NULL UNIQUE,
+      applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+}
+
+async function runMigration(client, migration) {
+  const existing = await client.query(
+    `SELECT version FROM schema_migrations WHERE version = $1`,
+    [migration.version]
+  );
+
+  if (existing.rowCount > 0) {
+    console.log(`Already applied: ${migration.version}`);
+    return;
+  }
+
+  if (!fs.existsSync(migration.file)) {
+    throw new Error(`Migration file not found: ${migration.file}`);
+  }
+
+  console.log(`Running migration: ${migration.version}`);
+
+  const rawSql = fs.readFileSync(migration.file, "utf8");
+  const sql = removeTransactionStatements(rawSql);
+
+  await client.query("BEGIN");
+
+  try {
+    if (sql.trim()) {
+      await client.query(sql);
+    }
+
+    await client.query(
+      `INSERT INTO schema_migrations (version) VALUES ($1)`,
+      [migration.version]
+    );
+
+    await client.query("COMMIT");
+
+    console.log(`Migration completed: ${migration.version}`);
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  }
+}
+
+async function migrate() {
   const client = await pool.connect();
+
   let lockAcquired = false;
 
   try {
@@ -22,59 +104,23 @@ async function runMigration() {
 
     lockAcquired = true;
 
-    await client.query(`
-      CREATE TABLE IF NOT EXISTS schema_migrations (
-        id BIGSERIAL PRIMARY KEY,
-        version VARCHAR(150) NOT NULL UNIQUE,
-        executed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      )
-    `);
+    console.log("KistiSheba database migration started.");
 
-    const existing = await client.query(
-      `SELECT version
-       FROM schema_migrations
-       WHERE version = $1`,
-      [MIGRATION_VERSION]
-    );
+    await ensureMigrationTable(client);
 
-    if (existing.rowCount > 0) {
-      console.log("Database migration already completed.");
-      return;
+    const allMigrations = [
+      ...migrations,
+      ...getMigrationFiles()
+    ];
+
+    for (const migration of allMigrations) {
+      await runMigration(client, migration);
     }
 
-    if (!fs.existsSync(MIGRATION_FILE)) {
-      throw new Error("Database schema file was not found.");
-    }
-
-    const schemaSql = fs.readFileSync(
-      MIGRATION_FILE,
-      "utf8"
-    );
-
-    if (!schemaSql.trim()) {
-      throw new Error("Database schema file is empty.");
-    }
-
-    await client.query(schemaSql);
-
-    await client.query(
-      `INSERT INTO schema_migrations (version)
-       VALUES ($1)`,
-      [MIGRATION_VERSION]
-    );
-
-    console.log(
-      "KistiSheba database migration completed successfully."
-    );
-
+    console.log("All database migrations completed successfully.");
   } catch (error) {
-    console.error(
-      "Database migration failed:",
-      error.message
-    );
-
+    console.error("Database migration failed:", error.message);
     throw error;
-
   } finally {
     if (lockAcquired) {
       try {
@@ -83,7 +129,7 @@ async function runMigration() {
           [MIGRATION_LOCK_ID]
         );
       } catch (error) {
-        console.error("Migration lock release failed.");
+        console.error("Could not release migration lock:", error.message);
       }
     }
 
@@ -92,16 +138,17 @@ async function runMigration() {
 }
 
 if (require.main === module) {
-  runMigration()
+  migrate()
     .then(async () => {
       await pool.end();
+      process.exit(0);
     })
     .catch(async () => {
       await pool.end();
-      process.exitCode = 1;
+      process.exit(1);
     });
 }
 
 module.exports = {
-  runMigration
+  migrate
 };

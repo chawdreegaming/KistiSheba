@@ -13,6 +13,7 @@ const authRoutes = require("./routes/auth.routes");
 const accountRoutes = require("./routes/account.routes");
 const showroomRoutes = require("./routes/showroom.routes");
 const branchRoutes = require("./routes/branch.routes");
+const staffRoutes = require("./routes/staff.routes");
 
 const app = express();
 
@@ -66,6 +67,9 @@ app.use("/api/showroom", showroomRoutes);
 
 // Branch Management APIs
 app.use("/api/branches", branchRoutes);
+
+// Staff Management APIs
+app.use("/api/staff", staffRoutes);
 
 // Main server status
 app.get("/", (req, res) => {

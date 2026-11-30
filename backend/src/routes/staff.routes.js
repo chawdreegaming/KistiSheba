@@ -1,459 +1,33 @@
 
-"use strict";
-
-const express = require("express");
-const crypto = require("crypto");
-
-const {
-  withTenantTransaction
-} = require("../database/tenant-transaction");
-
-const {
-  authenticateToken
-} = require("../middleware/auth");
-
-const router = express.Router();
-
-const PERMISSION_FIELDS = [
-  "canViewStock",
-  "canSellProducts",
-  "canCollectInstallments",
-  "canViewCustomers",
-  "canViewReports"
-];
-
-function sendError(res, statusCode, message) {
-  return res.status(statusCode).json({
-    success: false,
-    message
-  });
-}
-
-function cleanString(value, maxLength = 150) {
-  if (typeof value !== "string") return "";
-  return value.trim().slice(0, maxLength);
-}
-
-function generateStaffUserCode() {
-  return (
-    "KS-ST-" +
-    crypto.randomBytes(8).toString("hex").toUpperCase()
-  );
-}
-
-function parsePermissions(input) {
-  if (
-    !input ||
-    typeof input !== "object" ||
-    Array.isArray(input)
-  ) {
-    return null;
-  }
-
-  const permissions = {};
-
-  for (const field of PERMISSION_FIELDS) {
-    const value = input[field];
-
-    if (value === undefined) {
-      permissions[field] = false;
-    } else if (typeof value === "boolean") {
-      permissions[field] = value;
-    } else {
-      return null;
-    }
-  }
-
-  return permissions;
-}
-
-function permissionValues(permissions) {
-  return [
-    permissions.canViewStock,
-    permissions.canSellProducts,
-    permissions.canCollectInstallments,
-    permissions.canViewCustomers,
-    permissions.canViewReports
-  ];
-}
-
 /*
 =====================================================
-POST /api/staff
+PATCH /api/staff/:id/status
 
-Create a Staff account.
-Only the Owner of the showroom can create staff.
+Suspend or reactivate a staff account.
+Only the showroom Owner can perform this action.
 
 Body:
 {
-  "fullName": "Staff Name",
-  "phone": "01XXXXXXXXX",
-  "email": "staff@example.com",
-  "permissions": {
-    "canViewStock": true,
-    "canSellProducts": true,
-    "canCollectInstallments": false,
-    "canViewCustomers": true,
-    "canViewReports": false
-  }
+  "status": "suspended"
 }
-=====================================================
-*/
 
-router.post("/", authenticateToken, async (req, res) => {
-  if (req.user.role !== "owner") {
-    return sendError(
-      res,
-      403,
-      "Only the Showroom Owner can create staff accounts."
-    );
-  }
+or
 
-  const fullName = cleanString(req.body.fullName, 150);
-  const phone = cleanString(req.body.phone, 20);
-  const email = cleanString(req.body.email, 255);
-
-  if (!fullName || !phone) {
-    return sendError(
-      res,
-      400,
-      "Staff name and phone number are required."
-    );
-  }
-
-  if (!/^\+?[0-9]{8,15}$/.test(phone)) {
-    return sendError(
-      res,
-      400,
-      "Please provide a valid phone number."
-    );
-  }
-
-  if (
-    email &&
-    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
-  ) {
-    return sendError(
-      res,
-      400,
-      "Please provide a valid email address."
-    );
-  }
-
-  const permissions = parsePermissions(
-    req.body.permissions || {}
-  );
-
-  if (!permissions) {
-    return sendError(
-      res,
-      400,
-      "Invalid staff permissions. Each permission must be true or false."
-    );
-  }
-
-  try {
-    const result = await withTenantTransaction(
-      req,
-      async (client, identity) => {
-        if (identity.role !== "owner") {
-          const error = new Error(
-            "Only the showroom owner can create staff."
-          );
-          error.statusCode = 403;
-          throw error;
-        }
-
-        const userCode = generateStaffUserCode();
-
-        /*
-         * Staff belongs to the authenticated showroom.
-         * The client cannot choose another showroom ID.
-         */
-        const staffResult = await client.query(
-          `
-          INSERT INTO users (
-            user_code,
-            showroom_id,
-            account_type,
-            full_name,
-            phone,
-            email,
-            password_hash,
-            must_change_password,
-            status
-          )
-          VALUES (
-            $1,
-            $2,
-            'staff',
-            $3,
-            $4,
-            $5,
-            NULL,
-            TRUE,
-            'active'
-          )
-          RETURNING
-            id,
-            user_code,
-            full_name,
-            phone,
-            email,
-            account_type,
-            showroom_id,
-            status,
-            created_at
-          `,
-          [
-            userCode,
-            identity.tenantId,
-            fullName,
-            phone,
-            email || null
-          ]
-        );
-
-        const staff = staffResult.rows[0];
-
-        /*
-         * Create the showroom membership.
-         */
-        await client.query(
-          `
-          INSERT INTO showroom_memberships (
-            showroom_id,
-            user_id,
-            role,
-            status
-          )
-          VALUES ($1, $2, 'staff', 'active')
-          `,
-          [
-            identity.tenantId,
-            staff.id
-          ]
-        );
-
-        /*
-         * Save granular staff permissions.
-         */
-        await client.query(
-          `
-          INSERT INTO staff_permissions (
-            showroom_id,
-            staff_user_id,
-            staff_account_type,
-            can_view_stock,
-            can_sell_products,
-            can_collect_installments,
-            can_view_customers,
-            can_view_reports,
-            updated_by
-          )
-          VALUES (
-            $1,
-            $2,
-            'staff',
-            $3,
-            $4,
-            $5,
-            $6,
-            $7,
-            $8
-          )
-          `,
-          [
-            identity.tenantId,
-            staff.id,
-            ...permissionValues(permissions),
-            identity.userId
-          ]
-        );
-
-        /*
-         * Record the owner action.
-         */
-        await client.query(
-          `
-          INSERT INTO audit_logs (
-            showroom_id,
-            actor_user_id,
-            action,
-            entity_type,
-            entity_id,
-            new_data
-          )
-          VALUES (
-            $1,
-            $2,
-            'STAFF_CREATED',
-            'user',
-            $3,
-            $4::jsonb
-          )
-          `,
-          [
-            identity.tenantId,
-            identity.userId,
-            staff.id,
-            JSON.stringify({
-              userCode: staff.user_code,
-              fullName: staff.full_name,
-              permissions
-            })
-          ]
-        );
-
-        return {
-          staff,
-          permissions
-        };
-      }
-    );
-
-    return res.status(201).json({
-      success: true,
-      message: "Staff account created successfully.",
-      staff: {
-        id: result.staff.id,
-        userId: result.staff.user_code,
-        fullName: result.staff.full_name,
-        phone: result.staff.phone,
-        email: result.staff.email,
-        role: result.staff.account_type,
-        status: result.staff.status,
-        permissions: result.permissions,
-        activationRequired: true
-      }
-    });
-
-  } catch (error) {
-    if (error.statusCode) {
-      return sendError(
-        res,
-        error.statusCode,
-        error.message
-      );
-    }
-
-    if (error.code === "23505") {
-      return sendError(
-        res,
-        409,
-        "A staff account with this phone number or generated ID already exists in this showroom."
-      );
-    }
-
-    console.error("Create staff error:", error);
-
-    return sendError(
-      res,
-      500,
-      "Unable to create staff account."
-    );
-  }
-});
-
-
-/*
-=====================================================
-GET /api/staff
-
-Owner can see all staff in their showroom.
-=====================================================
-*/
-
-router.get("/", authenticateToken, async (req, res) => {
-  if (req.user.role !== "owner") {
-    return sendError(
-      res,
-      403,
-      "Only the Showroom Owner can view all staff."
-    );
-  }
-
-  try {
-    const staff = await withTenantTransaction(
-      req,
-      async (client, identity) => {
-        const result = await client.query(
-          `
-          SELECT
-            u.id,
-            u.user_code,
-            u.full_name,
-            u.phone,
-            u.email,
-            u.status,
-            u.created_at,
-            u.last_login_at,
-
-            p.can_view_stock,
-            p.can_sell_products,
-            p.can_collect_installments,
-            p.can_view_customers,
-            p.can_view_reports
-
-          FROM users u
-
-          INNER JOIN showroom_memberships m
-            ON m.user_id = u.id
-           AND m.showroom_id = u.showroom_id
-           AND m.role = 'staff'
-
-          LEFT JOIN staff_permissions p
-            ON p.staff_user_id = u.id
-           AND p.showroom_id = u.showroom_id
-
-          WHERE u.showroom_id = $1
-            AND u.account_type = 'staff'
-            AND m.status = 'active'
-
-          ORDER BY u.created_at DESC
-          `,
-          [identity.tenantId]
-        );
-
-        return result.rows;
-      }
-    );
-
-    return res.status(200).json({
-      success: true,
-      total: staff.length,
-      staff
-    });
-
-  } catch (error) {
-    console.error("Staff list error:", error);
-
-    return sendError(
-      res,
-      500,
-      "Unable to load staff accounts."
-    );
-  }
-});
-
-
-/*
-=====================================================
-PATCH /api/staff/:id/permissions
-
-Owner updates granular permissions.
+{
+  "status": "active"
+}
 =====================================================
 */
 
 router.patch(
-  "/:id/permissions",
+  "/:id/status",
   authenticateToken,
   async (req, res) => {
     if (req.user.role !== "owner") {
       return sendError(
         res,
         403,
-        "Only the Showroom Owner can change staff permissions."
+        "Only the Showroom Owner can change staff account status."
       );
     }
 
@@ -469,33 +43,61 @@ router.patch(
       );
     }
 
-    const permissions = parsePermissions(
-      req.body.permissions
-    );
+    const newStatus =
+      typeof req.body.status === "string"
+        ? req.body.status.trim().toLowerCase()
+        : "";
 
-    if (!permissions) {
+    if (!["active", "suspended"].includes(newStatus)) {
       return sendError(
         res,
         400,
-        "Please provide valid permission values."
+        "Status must be either active or suspended."
+      );
+    }
+
+    if (staffId === req.user.userId) {
+      return sendError(
+        res,
+        400,
+        "You cannot change your own account status through staff management."
       );
     }
 
     try {
-      const updated = await withTenantTransaction(
+      const result = await withTenantTransaction(
         req,
         async (client, identity) => {
+          if (identity.role !== "owner") {
+            const error = new Error(
+              "Only the showroom owner can manage staff."
+            );
+            error.statusCode = 403;
+            throw error;
+          }
+
           const staffResult = await client.query(
             `
-            SELECT id
+            SELECT
+              u.id,
+              u.user_code,
+              u.full_name,
+              u.status AS user_status,
+              m.id AS membership_id,
+              m.status AS membership_status
 
-            FROM users
+            FROM users u
 
-            WHERE id = $1
-              AND showroom_id = $2
-              AND account_type = 'staff'
+            INNER JOIN showroom_memberships m
+              ON m.user_id = u.id
+             AND m.showroom_id = u.showroom_id
+             AND m.role = 'staff'
 
-            FOR UPDATE
+            WHERE u.id = $1
+              AND u.showroom_id = $2
+              AND u.account_type = 'staff'
+
+            FOR UPDATE OF u, m
             `,
             [
               staffId,
@@ -511,54 +113,69 @@ router.patch(
             throw error;
           }
 
-          const permissionResult = await client.query(
+          const staff = staffResult.rows[0];
+
+          if (
+            staff.user_status === "blocked" ||
+            staff.user_status === "inactive"
+          ) {
+            const error = new Error(
+              "This staff account cannot be reactivated through this operation."
+            );
+            error.statusCode = 409;
+            throw error;
+          }
+
+          if (
+            staff.user_status === "pending"
+          ) {
+            const error = new Error(
+              "This staff account has not completed activation."
+            );
+            error.statusCode = 409;
+            throw error;
+          }
+
+          const membershipStatus =
+            newStatus === "active"
+              ? "active"
+              : "suspended";
+
+          await client.query(
             `
-            INSERT INTO staff_permissions (
-              showroom_id,
-              staff_user_id,
-              staff_account_type,
-              can_view_stock,
-              can_sell_products,
-              can_collect_installments,
-              can_view_customers,
-              can_view_reports,
-              updated_by
-            )
-            VALUES (
-              $1,
-              $2,
-              'staff',
-              $3,
-              $4,
-              $5,
-              $6,
-              $7,
-              $8
-            )
+            UPDATE users
 
-            ON CONFLICT (showroom_id, staff_user_id)
-
-            DO UPDATE SET
-              can_view_stock = EXCLUDED.can_view_stock,
-              can_sell_products = EXCLUDED.can_sell_products,
-              can_collect_installments = EXCLUDED.can_collect_installments,
-              can_view_customers = EXCLUDED.can_view_customers,
-              can_view_reports = EXCLUDED.can_view_reports,
-              updated_by = EXCLUDED.updated_by,
+            SET
+              status = $1,
               updated_at = NOW()
 
-            RETURNING
-              can_view_stock,
-              can_sell_products,
-              can_collect_installments,
-              can_view_customers,
-              can_view_reports
+            WHERE id = $2
+              AND showroom_id = $3
+              AND account_type = 'staff'
             `,
             [
-              identity.tenantId,
+              newStatus,
               staffId,
-              ...permissionValues(permissions),
-              identity.userId
+              identity.tenantId
+            ]
+          );
+
+          await client.query(
+            `
+            UPDATE showroom_memberships
+
+            SET status = $1
+
+            WHERE id = $2
+              AND showroom_id = $3
+              AND user_id = $4
+              AND role = 'staff'
+            `,
+            [
+              membershipStatus,
+              staff.membership_id,
+              identity.tenantId,
+              staffId
             ]
           );
 
@@ -570,39 +187,54 @@ router.patch(
               action,
               entity_type,
               entity_id,
+              old_data,
               new_data
             )
             VALUES (
               $1,
               $2,
-              'STAFF_PERMISSIONS_UPDATED',
-              'user',
               $3,
-              $4::jsonb
+              'user',
+              $4,
+              $5::jsonb,
+              $6::jsonb
             )
             `,
             [
               identity.tenantId,
               identity.userId,
+              newStatus === "suspended"
+                ? "STAFF_SUSPENDED"
+                : "STAFF_REACTIVATED",
               staffId,
-              JSON.stringify(permissions)
+              JSON.stringify({
+                userStatus: staff.user_status,
+                membershipStatus: staff.membership_status
+              }),
+              JSON.stringify({
+                userStatus: newStatus,
+                membershipStatus
+              })
             ]
           );
 
-          return permissionResult.rows[0];
+          return {
+            id: staff.id,
+            userId: staff.user_code,
+            fullName: staff.full_name,
+            status: newStatus,
+            membershipStatus
+          };
         }
       );
 
       return res.status(200).json({
         success: true,
-        message: "Staff permissions updated successfully.",
-        permissions: {
-          canViewStock: updated.can_view_stock,
-          canSellProducts: updated.can_sell_products,
-          canCollectInstallments: updated.can_collect_installments,
-          canViewCustomers: updated.can_view_customers,
-          canViewReports: updated.can_view_reports
-        }
+        message:
+          newStatus === "suspended"
+            ? "Staff account suspended successfully."
+            : "Staff account reactivated successfully.",
+        staff: result
       });
 
     } catch (error) {
@@ -614,15 +246,13 @@ router.patch(
         );
       }
 
-      console.error("Update staff permissions error:", error);
+      console.error("Staff status update error:", error);
 
       return sendError(
         res,
         500,
-        "Unable to update staff permissions."
+        "Unable to update staff account status."
       );
     }
   }
 );
-
-module.exports = router;

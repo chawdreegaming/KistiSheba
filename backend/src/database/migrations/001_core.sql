@@ -25,10 +25,25 @@ CREATE TABLE IF NOT EXISTS showrooms (
     business_type VARCHAR(100),
 
     status VARCHAR(20) NOT NULL DEFAULT 'pending'
-        CHECK (status IN ('pending', 'active', 'suspended', 'rejected', 'closed')),
+        CHECK (
+            status IN (
+                'pending',
+                'active',
+                'suspended',
+                'rejected',
+                'closed'
+            )
+        ),
 
     subscription_status VARCHAR(20) NOT NULL DEFAULT 'inactive'
-        CHECK (subscription_status IN ('inactive', 'active', 'expired', 'suspended')),
+        CHECK (
+            subscription_status IN (
+                'inactive',
+                'active',
+                'expired',
+                'suspended'
+            )
+        ),
 
     timezone VARCHAR(60) NOT NULL DEFAULT 'Asia/Dhaka',
 
@@ -46,7 +61,8 @@ CREATE TABLE IF NOT EXISTS users (
 
     user_code VARCHAR(60) NOT NULL UNIQUE,
 
-    showroom_id UUID REFERENCES showrooms(id)
+    showroom_id UUID
+        REFERENCES showrooms(id)
         ON DELETE RESTRICT,
 
     account_type VARCHAR(20) NOT NULL
@@ -87,17 +103,33 @@ CREATE TABLE IF NOT EXISTS users (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 
     CONSTRAINT users_account_showroom_check CHECK (
-        (account_type = 'super_admin' AND showroom_id IS NULL)
+        (
+            account_type = 'super_admin'
+            AND showroom_id IS NULL
+        )
         OR
-        (account_type <> 'super_admin' AND showroom_id IS NOT NULL)
-    )
+        (
+            account_type <> 'super_admin'
+            AND showroom_id IS NOT NULL
+        )
+    ),
+
+    -- Required for composite tenant foreign keys.
+    CONSTRAINT users_tenant_identity_unique
+        UNIQUE (id, showroom_id, account_type),
+
+    CONSTRAINT users_id_showroom_unique
+        UNIQUE (id, showroom_id)
 );
 
+-- One phone number per showroom.
 CREATE UNIQUE INDEX IF NOT EXISTS
 users_showroom_phone_unique
 ON users(showroom_id, phone)
-WHERE showroom_id IS NOT NULL AND phone IS NOT NULL;
+WHERE showroom_id IS NOT NULL
+  AND phone IS NOT NULL;
 
+-- One owner per showroom.
 CREATE UNIQUE INDEX IF NOT EXISTS
 users_one_owner_per_showroom
 ON users(showroom_id)
@@ -110,6 +142,10 @@ ON users(showroom_id, account_type);
 CREATE INDEX IF NOT EXISTS
 users_showroom_status_idx
 ON users(showroom_id, status);
+
+CREATE INDEX IF NOT EXISTS
+users_user_code_idx
+ON users(user_code);
 
 -- ==========================================
 -- 3. SHOWROOM OWNER APPLICATIONS
@@ -142,17 +178,31 @@ CREATE TABLE IF NOT EXISTS showroom_applications (
             )
         ),
 
-    reviewed_by UUID REFERENCES users(id)
+    reviewed_by UUID
+        REFERENCES users(id)
         ON DELETE RESTRICT,
 
     reviewed_at TIMESTAMPTZ,
     rejection_reason TEXT,
 
-    approved_showroom_id UUID REFERENCES showrooms(id)
+    approved_showroom_id UUID
+        REFERENCES showrooms(id)
         ON DELETE RESTRICT,
 
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT application_approval_consistency CHECK (
+        (
+            status = 'approved'
+            AND approved_showroom_id IS NOT NULL
+        )
+        OR
+        (
+            status <> 'approved'
+            AND approved_showroom_id IS NULL
+        )
+    )
 );
 
 CREATE INDEX IF NOT EXISTS
@@ -163,21 +213,33 @@ CREATE INDEX IF NOT EXISTS
 showroom_applications_phone_idx
 ON showroom_applications(phone);
 
+CREATE INDEX IF NOT EXISTS
+showroom_applications_created_idx
+ON showroom_applications(created_at DESC);
+
 -- ==========================================
 -- 4. SHOWROOM MEMBERSHIPS
+-- User must belong to the same showroom
+-- and role must match account_type.
 -- ==========================================
 
 CREATE TABLE IF NOT EXISTS showroom_memberships (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 
-    showroom_id UUID NOT NULL REFERENCES showrooms(id)
+    showroom_id UUID NOT NULL
+        REFERENCES showrooms(id)
         ON DELETE RESTRICT,
 
-    user_id UUID NOT NULL REFERENCES users(id)
-        ON DELETE RESTRICT,
+    user_id UUID NOT NULL,
 
     role VARCHAR(20) NOT NULL
-        CHECK (role IN ('owner', 'staff', 'customer')),
+        CHECK (
+            role IN (
+                'owner',
+                'staff',
+                'customer'
+            )
+        ),
 
     status VARCHAR(20) NOT NULL DEFAULT 'active'
         CHECK (
@@ -191,8 +253,18 @@ CREATE TABLE IF NOT EXISTS showroom_memberships (
 
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 
-    UNIQUE(showroom_id, user_id),
-    UNIQUE(id, showroom_id, user_id)
+    -- Same user cannot have duplicate membership in a showroom.
+    CONSTRAINT membership_showroom_user_unique
+        UNIQUE (showroom_id, user_id),
+
+    CONSTRAINT membership_identity_unique
+        UNIQUE (id, showroom_id, user_id),
+
+    -- Prevent cross-showroom and role mismatch.
+    CONSTRAINT membership_user_tenant_role_fk
+        FOREIGN KEY (user_id, showroom_id, role)
+        REFERENCES users(id, showroom_id, account_type)
+        ON DELETE RESTRICT
 );
 
 CREATE INDEX IF NOT EXISTS
@@ -205,16 +277,22 @@ ON showroom_memberships(showroom_id, role);
 
 -- ==========================================
 -- 5. STAFF PERMISSIONS
+-- Only actual staff of the same showroom
+-- can receive staff permissions.
 -- ==========================================
 
 CREATE TABLE IF NOT EXISTS staff_permissions (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 
-    showroom_id UUID NOT NULL REFERENCES showrooms(id)
+    showroom_id UUID NOT NULL
+        REFERENCES showrooms(id)
         ON DELETE RESTRICT,
 
-    staff_user_id UUID NOT NULL REFERENCES users(id)
-        ON DELETE RESTRICT,
+    staff_user_id UUID NOT NULL,
+
+    -- Fixed internal role used for composite FK.
+    staff_account_type VARCHAR(20) NOT NULL DEFAULT 'staff'
+        CHECK (staff_account_type = 'staff'),
 
     can_view_stock BOOLEAN NOT NULL DEFAULT FALSE,
     can_sell_products BOOLEAN NOT NULL DEFAULT FALSE,
@@ -222,14 +300,39 @@ CREATE TABLE IF NOT EXISTS staff_permissions (
     can_view_customers BOOLEAN NOT NULL DEFAULT FALSE,
     can_view_reports BOOLEAN NOT NULL DEFAULT FALSE,
 
-    updated_by UUID REFERENCES users(id)
+    updated_by UUID
+        REFERENCES users(id)
         ON DELETE RESTRICT,
 
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 
-    UNIQUE(showroom_id, staff_user_id)
+    CONSTRAINT staff_permission_user_unique
+        UNIQUE (showroom_id, staff_user_id),
+
+    -- Prevent permissions being assigned to another showroom's user
+    -- or to an Owner/Customer account.
+    CONSTRAINT staff_permission_tenant_user_fk
+        FOREIGN KEY (
+            staff_user_id,
+            showroom_id,
+            staff_account_type
+        )
+        REFERENCES users(
+            id,
+            showroom_id,
+            account_type
+        )
+        ON DELETE RESTRICT
 );
+
+CREATE INDEX IF NOT EXISTS
+staff_permissions_showroom_idx
+ON staff_permissions(showroom_id);
+
+CREATE INDEX IF NOT EXISTS
+staff_permissions_user_idx
+ON staff_permissions(staff_user_id);
 
 -- ==========================================
 -- 6. AUDIT LOGS
@@ -238,10 +341,13 @@ CREATE TABLE IF NOT EXISTS staff_permissions (
 CREATE TABLE IF NOT EXISTS audit_logs (
     id BIGSERIAL PRIMARY KEY,
 
-    showroom_id UUID REFERENCES showrooms(id)
+    -- NULL showroom_id is reserved for platform-wide actions.
+    showroom_id UUID
+        REFERENCES showrooms(id)
         ON DELETE RESTRICT,
 
-    actor_user_id UUID REFERENCES users(id)
+    actor_user_id UUID
+        REFERENCES users(id)
         ON DELETE RESTRICT,
 
     action VARCHAR(100) NOT NULL,
@@ -264,23 +370,136 @@ CREATE INDEX IF NOT EXISTS
 audit_logs_actor_idx
 ON audit_logs(actor_user_id, created_at DESC);
 
+CREATE INDEX IF NOT EXISTS
+audit_logs_entity_idx
+ON audit_logs(entity_type, entity_id);
+
 -- ==========================================
--- 7. UPDATED AT TRIGGER
+-- 7. AUDIT ACTOR VALIDATION
+-- A showroom actor must belong to that showroom.
+-- Super Admin may perform platform-wide actions.
+-- ==========================================
+
+CREATE OR REPLACE FUNCTION validate_audit_actor()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    actor_role VARCHAR(20);
+    actor_showroom UUID;
+BEGIN
+    IF NEW.actor_user_id IS NULL THEN
+        RAISE EXCEPTION 'Audit actor is required.';
+    END IF;
+
+    SELECT account_type, showroom_id
+    INTO actor_role, actor_showroom
+    FROM users
+    WHERE id = NEW.actor_user_id;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Audit actor does not exist.';
+    END IF;
+
+    IF actor_role = 'super_admin' THEN
+        RETURN NEW;
+    END IF;
+
+    IF NEW.showroom_id IS NULL THEN
+        RAISE EXCEPTION
+            'Only Super Admin can create platform-wide audit logs.';
+    END IF;
+
+    IF actor_showroom IS DISTINCT FROM NEW.showroom_id THEN
+        RAISE EXCEPTION
+            'Audit actor does not belong to this showroom.';
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_validate_audit_actor
+ON audit_logs;
+
+CREATE TRIGGER trg_validate_audit_actor
+BEFORE INSERT OR UPDATE ON audit_logs
+FOR EACH ROW
+EXECUTE FUNCTION validate_audit_actor();
+
+-- ==========================================
+-- 8. STAFF PERMISSION ACTOR VALIDATION
+-- Only the same showroom Owner or Super Admin
+-- can be recorded as permission updater.
+-- ==========================================
+
+CREATE OR REPLACE FUNCTION validate_staff_permission_actor()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    actor_role VARCHAR(20);
+    actor_showroom UUID;
+BEGIN
+    IF NEW.updated_by IS NULL THEN
+        RAISE EXCEPTION 'Permission updater is required.';
+    END IF;
+
+    SELECT account_type, showroom_id
+    INTO actor_role, actor_showroom
+    FROM users
+    WHERE id = NEW.updated_by;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Permission updater does not exist.';
+    END IF;
+
+    IF actor_role = 'super_admin' THEN
+        RETURN NEW;
+    END IF;
+
+    IF actor_role <> 'owner'
+       OR actor_showroom IS DISTINCT FROM NEW.showroom_id THEN
+
+        RAISE EXCEPTION
+            'Only the same showroom Owner or Super Admin can update staff permissions.';
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_validate_staff_permission_actor
+ON staff_permissions;
+
+CREATE TRIGGER trg_validate_staff_permission_actor
+BEFORE INSERT OR UPDATE ON staff_permissions
+FOR EACH ROW
+EXECUTE FUNCTION validate_staff_permission_actor();
+
+-- ==========================================
+-- 9. UPDATED AT FUNCTION
 -- ==========================================
 
 CREATE OR REPLACE FUNCTION update_updated_at_column()
-RETURNS TRIGGER AS $$
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
 BEGIN
     NEW.updated_at = NOW();
     RETURN NEW;
 END;
-$$ LANGUAGE plpgsql;
+$$;
+
+-- ==========================================
+-- 10. UPDATED AT TRIGGERS
+-- ==========================================
 
 DO $$
 DECLARE
-    table_name TEXT;
+    target_table TEXT;
 BEGIN
-    FOREACH table_name IN ARRAY ARRAY[
+    FOREACH target_table IN ARRAY ARRAY[
         'showrooms',
         'users',
         'showroom_applications',
@@ -289,7 +508,7 @@ BEGIN
     LOOP
         EXECUTE format(
             'DROP TRIGGER IF EXISTS set_updated_at ON %I',
-            table_name
+            target_table
         );
 
         EXECUTE format(
@@ -297,7 +516,7 @@ BEGIN
              BEFORE UPDATE ON %I
              FOR EACH ROW
              EXECUTE FUNCTION update_updated_at_column()',
-            table_name
+            target_table
         );
     END LOOP;
 END;

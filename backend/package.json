@@ -3,7 +3,7 @@
   "name": "kistisheba-backend",
   "version": "1.0.0",
   "private": true,
-  "description": "KistiSheba Multi-Tenant Installment Management SaaS Backend",
+  "description": "KistiSheba Multi-Showroom Installment Management Platform",
   "main": "src/server.js",
   "engines": {
     "node": ">=20"
@@ -12,7 +12,8 @@
     "start": "node src/server.js",
     "dev": "nodemon src/server.js",
     "test": "node --test",
-    "check": "node --check src/server.js"
+    "check": "node --check src/server.js",
+    "migrate": "node src/database/migrate.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.2",

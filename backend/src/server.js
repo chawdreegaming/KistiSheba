@@ -10,6 +10,7 @@ const compression = require("compression");
 const rateLimit = require("express-rate-limit");
 
 const authRoutes = require("./routes/auth.routes");
+const accountRoutes = require("./routes/account.routes");
 
 const app = express();
 
@@ -52,10 +53,13 @@ const apiLimiter = rateLimit({
 
 app.use("/api", apiLimiter);
 
-// Main API routes
+// Authentication APIs
 app.use("/api/auth", authRoutes);
 
-// Server health check
+// Account APIs
+app.use("/api/account", accountRoutes);
+
+// Main server status
 app.get("/", (req, res) => {
   res.json({
     success: true,

@@ -12,6 +12,7 @@ const rateLimit = require("express-rate-limit");
 const authRoutes = require("./routes/auth.routes");
 const accountRoutes = require("./routes/account.routes");
 const showroomRoutes = require("./routes/showroom.routes");
+const branchRoutes = require("./routes/branch.routes");
 
 const app = express();
 
@@ -62,6 +63,9 @@ app.use("/api/account", accountRoutes);
 
 // Showroom APIs
 app.use("/api/showroom", showroomRoutes);
+
+// Branch Management APIs
+app.use("/api/branches", branchRoutes);
 
 // Main server status
 app.get("/", (req, res) => {

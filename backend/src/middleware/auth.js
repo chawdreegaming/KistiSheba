@@ -2,8 +2,9 @@
 "use strict";
 
 const { verifyToken } = require("../utils/token");
+const { pool } = require("../config/database");
 
-function authenticateToken(req, res, next) {
+async function authenticateToken(req, res, next) {
   const authorization = req.headers.authorization;
 
   if (
@@ -30,8 +31,8 @@ function authenticateToken(req, res, next) {
 
     if (
       !decoded ||
-      typeof decoded !== "object" ||
-      !decoded.userId
+      !decoded.userId ||
+      !decoded.tenantId
     ) {
       return res.status(401).json({
         success: false,
@@ -39,23 +40,83 @@ function authenticateToken(req, res, next) {
       });
     }
 
+    // Verify current account and showroom membership.
+    const result = await pool.query(
+      `SELECT
+        u.id AS user_id,
+        u.status AS user_status,
+        tm.role,
+        tm.status AS membership_status,
+        t.id AS tenant_id,
+        t.status AS tenant_status
+      FROM users u
+      INNER JOIN tenant_memberships tm
+        ON tm.user_id = u.id
+      INNER JOIN tenants t
+        ON t.id = tm.tenant_id
+      WHERE u.id = $1
+        AND t.id = $2
+      LIMIT 1`,
+      [
+        decoded.userId,
+        decoded.tenantId
+      ]
+    );
+
+    if (result.rowCount === 0) {
+      return res.status(401).json({
+        success: false,
+        message: "Account or showroom access not found."
+      });
+    }
+
+    const account = result.rows[0];
+
+    if (
+      account.user_status !== "active" ||
+      account.membership_status !== "active" ||
+      account.tenant_status !== "active"
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "Your account or showroom access is inactive."
+      });
+    }
+
+    // Use the database role, not the token role.
     req.user = {
-      userId: decoded.userId,
-      role: decoded.role || null,
-      tenantId: decoded.tenantId || null,
-      sessionId: decoded.sessionId || null
+      userId: account.user_id,
+      tenantId: account.tenant_id,
+      role: account.role
     };
 
     return next();
 
   } catch (error) {
-    return res.status(401).json({
+    if (
+      error.name === "JsonWebTokenError" ||
+      error.name === "TokenExpiredError" ||
+      error.name === "NotBeforeError"
+    ) {
+      return res.status(401).json({
+        success: false,
+        message: "Invalid or expired authentication token."
+      });
+    }
+
+    console.error(
+      "Authentication middleware error:",
+      error.message
+    );
+
+    return res.status(500).json({
       success: false,
-      message: "Invalid or expired authentication token."
+      message: "Unable to verify authentication."
     });
   }
 }
 
+// Role-based authorization
 function authorizeRoles(...allowedRoles) {
   return (req, res, next) => {
     if (!req.user) {

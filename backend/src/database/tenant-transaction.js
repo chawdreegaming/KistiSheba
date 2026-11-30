@@ -1,30 +1,30 @@
 
 "use strict";
 
-const pool = require("./config/database");
+// Correct path: database.js is inside src/config/
+const pool = require("../config/database");
 
 /**
- * Execute database queries inside a secure tenant transaction.
+ * Secure tenant database transaction.
  *
- * req.user must be populated by authenticateToken middleware.
- *
- * The tenant ID and role come from the verified database identity,
- * never from request body, query parameters or frontend headers.
- *
- * Usage:
- * await withTenantTransaction(req, async (client) => {
- *   return client.query(
- *     "SELECT * FROM staff_permissions WHERE showroom_id = $1",
- *     [req.user.tenantId]
- *   );
- * });
+ * Authentication middleware must run before this helper.
+ * Tenant information comes only from req.user.
  */
 async function withTenantTransaction(req, callback) {
-  if (!req || !req.user || !req.user.userId || !req.user.role) {
+  if (
+    !req ||
+    !req.user ||
+    !req.user.userId ||
+    !req.user.role
+  ) {
     const error = new Error("Authenticated user context is required.");
     error.statusCode = 401;
     error.isOperational = true;
     throw error;
+  }
+
+  if (typeof callback !== "function") {
+    throw new TypeError("Transaction callback must be a function.");
   }
 
   const user = req.user;
@@ -54,10 +54,14 @@ async function withTenantTransaction(req, callback) {
 
   const client = await pool.getClient();
 
+  let transactionStarted = false;
+
   try {
     await client.query("BEGIN");
+    transactionStarted = true;
 
-    // Transaction-local settings automatically reset after COMMIT/ROLLBACK.
+    // Set transaction-local security context.
+    // These values reset automatically after COMMIT or ROLLBACK.
     await client.query(
       `
         SELECT
@@ -75,17 +79,20 @@ async function withTenantTransaction(req, callback) {
     const result = await callback(client);
 
     await client.query("COMMIT");
+    transactionStarted = false;
 
     return result;
 
   } catch (error) {
-    try {
-      await client.query("ROLLBACK");
-    } catch (rollbackError) {
-      console.error(
-        "[KISTISHEBA ROLLBACK ERROR]",
-        rollbackError.message
-      );
+    if (transactionStarted) {
+      try {
+        await client.query("ROLLBACK");
+      } catch (rollbackError) {
+        console.error(
+          "[KISTISHEBA ROLLBACK ERROR]",
+          rollbackError.message
+        );
+      }
     }
 
     throw error;

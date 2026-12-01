@@ -1,3 +1,4 @@
+
 "use strict";
 
 const express = require("express");
@@ -23,6 +24,11 @@ const router = express.Router();
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+const VALID_PURPOSES = new Set([
+  "initial_password",
+  "password_reset"
+]);
+
 function sendError(res, statusCode, message) {
   return res.status(statusCode).json({
     success: false,
@@ -37,9 +43,49 @@ function validUUID(value) {
   );
 }
 
+function readPurpose(body, defaultValue = "initial_password") {
+  const purpose =
+    typeof body.purpose === "string"
+      ? body.purpose.trim()
+      : defaultValue;
+
+  return VALID_PURPOSES.has(purpose)
+    ? purpose
+    : null;
+}
+
+function sendTemporaryPassword(res, result) {
+  res.set("Cache-Control", "no-store, private");
+  res.set("Pragma", "no-cache");
+
+  return res.status(201).json({
+    success: true,
+    message:
+      "Temporary password created successfully. Share it privately with the user.",
+    temporaryPassword: {
+      userId: result.userId,
+      password: result.temporaryPassword,
+      purpose: result.purpose,
+      expiresAt: null,
+      mustChangeAfterLogin:
+        result.mustChangeAfterLogin
+    }
+  });
+}
+
 /*
 =====================================================
 AUDIT LOG
+=====================================================
+
+Never store the plain temporary password.
+
+Only store:
+- Reset ID
+- Purpose
+- Target user
+- Actor
+- Creation event
 =====================================================
 */
 
@@ -76,13 +122,13 @@ async function createPasswordAuditLog({
       showroomId,
       actorUserId,
       purpose === "initial_password"
-        ? "TEMPORARY_PASSWORD_CREATED"
-        : "TEMPORARY_PASSWORD_RESET_CREATED",
+        ? "INITIAL_PASSWORD_CREATED"
+        : "PASSWORD_RESET_TEMPORARY_PASSWORD_CREATED",
       targetUserId,
       JSON.stringify({
         resetId,
         purpose,
-        expiresInMinutes: 15
+        expiresAt: null
       })
     ]
   );
@@ -90,66 +136,66 @@ async function createPasswordAuditLog({
 
 /*
 =====================================================
-POST /api/password-management/owner/:ownerId
+SUPER ADMIN PASSWORD MANAGEMENT
+=====================================================
 
-SUPER ADMIN ONLY
+POST /api/password-management/admin/user/:userId
 
-Create temporary password for a Showroom Owner.
+Super Admin can:
 
-Body:
+A. Create initial password for Owner:
 {
   "showroomId": "SHOWROOM_UUID",
   "purpose": "initial_password"
 }
 
-or:
+B. Create reset password for Owner, Staff or Customer:
 {
   "showroomId": "SHOWROOM_UUID",
   "purpose": "password_reset"
 }
+
+Forgot Password request must be approved
+before using purpose = password_reset.
+
+Showroom ID is required here because Super Admin
+manages accounts across different showrooms.
 =====================================================
 */
 
 router.post(
-  "/owner/:ownerId",
+  "/admin/user/:userId",
   authenticateToken,
   async (req, res) => {
     if (req.user.role !== "super_admin") {
       return sendError(
         res,
         403,
-        "Only Super Admin can manage Showroom Owner passwords."
+        "Only Super Admin can perform this action."
       );
     }
 
-    const ownerId = req.params.ownerId;
+    const targetUserId = req.params.userId;
 
     const showroomId =
       typeof req.body.showroomId === "string"
         ? req.body.showroomId.trim()
         : "";
 
-    const purpose =
-      typeof req.body.purpose === "string"
-        ? req.body.purpose.trim()
-        : "password_reset";
+    const purpose = readPurpose(req.body);
 
     if (
-      !validUUID(ownerId) ||
+      !validUUID(targetUserId) ||
       !validUUID(showroomId)
     ) {
       return sendError(
         res,
         400,
-        "A valid Owner ID and Showroom ID are required."
+        "A valid User ID and Showroom ID are required."
       );
     }
 
-    if (
-      !["initial_password", "password_reset"].includes(
-        purpose
-      )
-    ) {
+    if (!purpose) {
       return sendError(
         res,
         400,
@@ -162,40 +208,28 @@ router.post(
     try {
       await client.query("BEGIN");
 
-      const temporaryPassword =
-        await createTemporaryPassword({
-          client,
-          targetUserId: ownerId,
-          showroomId,
-          createdBy: req.user.userId,
-          createdByShowroomId: null,
-          purpose
-        });
+      const result = await createTemporaryPassword({
+        client,
+        targetUserId,
+        showroomId,
+        createdBy: req.user.userId,
+        createdByShowroomId: null,
+        creatorRole: "super_admin",
+        purpose
+      });
 
       await createPasswordAuditLog({
         client,
         showroomId,
         actorUserId: req.user.userId,
-        targetUserId: ownerId,
+        targetUserId,
         purpose,
-        resetId: temporaryPassword.resetId
+        resetId: result.resetId
       });
 
       await client.query("COMMIT");
 
-      return res.status(201).json({
-        success: true,
-        message:
-          "Temporary password created successfully. Share it privately with the Showroom Owner.",
-        temporaryPassword: {
-          userId: temporaryPassword.userId,
-          password: temporaryPassword.temporaryPassword,
-          expiresAt: temporaryPassword.expiresAt,
-          expiresInMinutes:
-            temporaryPassword.expiresInMinutes,
-          mustChangeAfterLogin: true
-        }
-      });
+      return sendTemporaryPassword(res, result);
 
     } catch (error) {
       try {
@@ -203,15 +237,13 @@ router.post(
       } catch (_) {}
 
       console.error(
-        "Super Admin temporary password error:",
+        "Super Admin password management error:",
         error.message
       );
 
-      const statusCode = error.statusCode || 400;
-
       return sendError(
         res,
-        statusCode,
+        error.statusCode || 400,
         error.statusCode
           ? error.message
           : "Unable to create temporary password."
@@ -225,26 +257,155 @@ router.post(
 
 /*
 =====================================================
+SUPER ADMIN OWNER COMPATIBILITY ROUTE
+=====================================================
+
+POST /api/password-management/owner/:ownerId
+
+This route is retained for existing frontend calls.
+
+Only Owner initial password or Owner password reset
+can be created through this route.
+=====================================================
+*/
+
+router.post(
+  "/owner/:ownerId",
+  authenticateToken,
+  async (req, res) => {
+    if (req.user.role !== "super_admin") {
+      return sendError(
+        res,
+        403,
+        "Only Super Admin can manage Owner passwords."
+      );
+    }
+
+    const ownerId = req.params.ownerId;
+
+    const showroomId =
+      typeof req.body.showroomId === "string"
+        ? req.body.showroomId.trim()
+        : "";
+
+    const purpose = readPurpose(req.body);
+
+    if (
+      !validUUID(ownerId) ||
+      !validUUID(showroomId)
+    ) {
+      return sendError(
+        res,
+        400,
+        "A valid Owner ID and Showroom ID are required."
+      );
+    }
+
+    if (!purpose) {
+      return sendError(
+        res,
+        400,
+        "Invalid temporary password purpose."
+      );
+    }
+
+    const client = await getAdminClient();
+
+    try {
+      await client.query("BEGIN");
+
+      const targetCheck = await client.query(
+        `
+        SELECT id
+
+        FROM public.users
+
+        WHERE id = $1
+          AND showroom_id = $2
+          AND account_type = 'owner'
+
+        FOR UPDATE
+        `,
+        [ownerId, showroomId]
+      );
+
+      if (targetCheck.rowCount !== 1) {
+        await client.query("ROLLBACK");
+
+        return sendError(
+          res,
+          404,
+          "Showroom Owner was not found."
+        );
+      }
+
+      const result = await createTemporaryPassword({
+        client,
+        targetUserId: ownerId,
+        showroomId,
+        createdBy: req.user.userId,
+        createdByShowroomId: null,
+        creatorRole: "super_admin",
+        purpose
+      });
+
+      await createPasswordAuditLog({
+        client,
+        showroomId,
+        actorUserId: req.user.userId,
+        targetUserId: ownerId,
+        purpose,
+        resetId: result.resetId
+      });
+
+      await client.query("COMMIT");
+
+      return sendTemporaryPassword(res, result);
+
+    } catch (error) {
+      try {
+        await client.query("ROLLBACK");
+      } catch (_) {}
+
+      console.error(
+        "Super Admin Owner password error:",
+        error.message
+      );
+
+      return sendError(
+        res,
+        error.statusCode || 400,
+        error.statusCode
+          ? error.message
+          : "Unable to create Owner temporary password."
+      );
+
+    } finally {
+      client.release();
+    }
+  }
+);
+
+/*
+=====================================================
+SHOWROOM OWNER PASSWORD MANAGEMENT
+=====================================================
+
 POST /api/password-management/user/:userId
 
-SHOWROOM OWNER ONLY
+Owner can ONLY create initial passwords for:
+- Staff
+- Customer
 
-Create temporary password for Staff or Customer
-inside the Owner's own showroom.
+Owner cannot reset forgotten passwords.
+
+Showroom ID comes from authenticated server-side
+tenant identity, never from request body.
 
 Body:
 {
   "purpose": "initial_password"
 }
-
-or:
-{
-  "purpose": "password_reset"
-}
-
-Showroom ID is taken from the authenticated
-Owner's server-verified identity. It is not
-accepted from the request body.
 =====================================================
 */
 
@@ -256,34 +417,30 @@ router.post(
       return sendError(
         res,
         403,
-        "Only the Showroom Owner can manage Staff or Customer passwords."
+        "Only the Showroom Owner can create Staff or Customer initial passwords."
       );
     }
 
     const targetUserId = req.params.userId;
 
-    const purpose =
-      typeof req.body.purpose === "string"
-        ? req.body.purpose.trim()
-        : "password_reset";
+    const purpose = readPurpose(
+      req.body,
+      "initial_password"
+    );
 
     if (!validUUID(targetUserId)) {
       return sendError(
         res,
         400,
-        "Invalid target user ID."
+        "Invalid target User ID."
       );
     }
 
-    if (
-      !["initial_password", "password_reset"].includes(
-        purpose
-      )
-    ) {
+    if (purpose !== "initial_password") {
       return sendError(
         res,
-        400,
-        "Invalid temporary password purpose."
+        403,
+        "Owner can create initial passwords only. Forgot Password requests must be handled by Super Admin."
       );
     }
 
@@ -295,6 +452,7 @@ router.post(
             const error = new Error(
               "Only the Showroom Owner can perform this action."
             );
+
             error.statusCode = 403;
             throw error;
           }
@@ -306,7 +464,8 @@ router.post(
               showroomId: identity.tenantId,
               createdBy: identity.userId,
               createdByShowroomId: identity.tenantId,
-              purpose
+              creatorRole: "owner",
+              purpose: "initial_password"
             });
 
           await createPasswordAuditLog({
@@ -314,7 +473,7 @@ router.post(
             showroomId: identity.tenantId,
             actorUserId: identity.userId,
             targetUserId,
-            purpose,
+            purpose: "initial_password",
             resetId: temporaryPassword.resetId
           });
 
@@ -322,18 +481,7 @@ router.post(
         }
       );
 
-      return res.status(201).json({
-        success: true,
-        message:
-          "Temporary password created successfully. Share it privately with the user.",
-        temporaryPassword: {
-          userId: result.userId,
-          password: result.temporaryPassword,
-          expiresAt: result.expiresAt,
-          expiresInMinutes: result.expiresInMinutes,
-          mustChangeAfterLogin: true
-        }
-      });
+      return sendTemporaryPassword(res, result);
 
     } catch (error) {
       if (error.statusCode) {
@@ -345,14 +493,14 @@ router.post(
       }
 
       console.error(
-        "Owner temporary password error:",
+        "Owner password management error:",
         error.message
       );
 
       return sendError(
         res,
         500,
-        "Unable to create temporary password."
+        "Unable to create initial password."
       );
     }
   }

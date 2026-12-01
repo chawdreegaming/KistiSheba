@@ -25,7 +25,9 @@ const {
 
 const authRoutes = require("./routes/auth.routes");
 
-const activationRoutes = require("./routes/activation.routes");
+const passwordManagementRoutes = require(
+  "./routes/password-management.routes"
+);
 
 const showroomApplicationRoutes = require(
   "./routes/showroom-application.routes"
@@ -82,16 +84,23 @@ app.get("/api/health", (req, res) => {
 // 6. AUTHENTICATION ROUTES
 // ==========================================
 
-// User login, current user and password changes.
+// User login, current account and password changes.
 app.use("/api/auth", authRoutes);
 
 
 // ==========================================
-// 7. ACCOUNT ACTIVATION ROUTES
+// 7. PASSWORD MANAGEMENT ROUTES
 // ==========================================
 
-// OTP verification and initial password setup.
-app.use("/api/activation", activationRoutes);
+// Super Admin creates temporary password for Owner.
+// Owner creates temporary password for Staff/Customer.
+//
+// No OTP is used for password setup or reset.
+
+app.use(
+  "/api/password-management",
+  passwordManagementRoutes
+);
 
 
 // ==========================================
@@ -99,7 +108,8 @@ app.use("/api/activation", activationRoutes);
 // ==========================================
 
 // Public application submission.
-// Super Admin application review and approval.
+// Super Admin reviews and approves applications.
+
 app.use(
   "/api/showroom-applications",
   showroomApplicationRoutes
@@ -110,7 +120,8 @@ app.use(
 // 9. STAFF MANAGEMENT ROUTES
 // ==========================================
 
-// Owner creates staff, manages permissions and status.
+// Owner creates Staff and manages permissions/status.
+
 app.use("/api/staff", staffRoutes);
 
 
@@ -119,6 +130,7 @@ app.use("/api/staff", staffRoutes);
 // ==========================================
 
 // Customer search and customer profile.
+
 app.use("/api/customers", customerRoutes);
 
 
@@ -127,7 +139,11 @@ app.use("/api/customers", customerRoutes);
 // ==========================================
 
 // Create installment sales.
-app.use("/api/installment-sales", installmentSaleRoutes);
+
+app.use(
+  "/api/installment-sales",
+  installmentSaleRoutes
+);
 
 
 // ==========================================
@@ -183,10 +199,15 @@ async function startServer() {
 
       console.log("POST /api/auth/login");
       console.log("GET  /api/auth/me");
+      console.log("POST /api/auth/change-password");
 
-      console.log("POST /api/activation/request");
-      console.log("POST /api/activation/verify");
-      console.log("POST /api/activation/set-password");
+      console.log(
+        "POST /api/password-management/owner/:ownerId"
+      );
+
+      console.log(
+        "POST /api/password-management/user/:userId"
+      );
 
       console.log("POST /api/showroom-applications");
       console.log("GET  /api/showroom-applications");

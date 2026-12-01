@@ -7,76 +7,16 @@ const {
   hashPassword
 } = require("../utils/password");
 
-/*
-=====================================================
-KISTISHEBA
-PASSWORD MANAGEMENT SERVICE
-=====================================================
-
-RULES:
-
-1. Super Admin:
-   - Owner-এর initial password তৈরি করতে পারবে।
-   - Owner, Staff ও Customer-এর password reset
-     করতে পারবে।
-   - Password reset request অনুমোদনের পর
-     নতুন temporary password তৈরি করবে।
-
-2. Showroom Owner:
-   - নিজের Showroom-এর Staff-এর initial password
-     তৈরি করতে পারবে।
-   - নিজের Showroom-এর Customer-এর initial password
-     তৈরি করতে পারবে।
-   - Forgot Password reset করতে পারবে না।
-
-3. Temporary Password:
-   - সময়ের ভিত্তিতে expire হবে না।
-   - প্রথম সফল Login পর্যন্ত কার্যকর থাকবে।
-   - প্রথম সফল Login-এর পর একবারই ব্যবহারযোগ্য।
-   - Plain password শুধু একবার ফেরত দেওয়া হবে।
-
-4. Password:
-   - Database-এ শুধু bcrypt hash থাকবে।
-   - Plain password কোনো Log-এ রাখা যাবে না।
-=====================================================
-*/
-
-const VALID_PURPOSES = [
+const VALID_PURPOSES = new Set([
   "initial_password",
   "password_reset"
-];
-
-/*
-=====================================================
-GENERATE TEMPORARY PASSWORD
-=====================================================
-*/
+]);
 
 function generateTemporaryPassword() {
   return crypto
     .randomBytes(18)
     .toString("base64url");
 }
-
-/*
-=====================================================
-CREATE TEMPORARY PASSWORD
-=====================================================
-
-This function must run inside a trusted transaction.
-
-Super Admin:
-- initial_password => Owner only
-- password_reset   => Owner, Staff, Customer
-
-Owner:
-- initial_password => Staff, Customer only
-- password_reset   => Not allowed
-
-showroomId must come from trusted server-side
-identity for Owner operations.
-=====================================================
-*/
 
 async function createTemporaryPassword({
   client,
@@ -85,7 +25,8 @@ async function createTemporaryPassword({
   createdBy,
   createdByShowroomId = null,
   creatorRole,
-  purpose = "initial_password"
+  purpose = "initial_password",
+  passwordResetRequestId = null
 }) {
   if (!client || typeof client.query !== "function") {
     throw new Error(
@@ -105,16 +46,16 @@ async function createTemporaryPassword({
     );
   }
 
-  if (!VALID_PURPOSES.includes(purpose)) {
+  if (!VALID_PURPOSES.has(purpose)) {
     throw new Error(
       "Invalid temporary password purpose."
     );
   }
 
   /*
-  ---------------------------------------------------
-  1. VERIFY CREATOR FROM DATABASE
-  ---------------------------------------------------
+  =====================================================
+  1. VERIFY CREATOR
+  =====================================================
   */
 
   const creatorResult = await client.query(
@@ -176,9 +117,9 @@ async function createTemporaryPassword({
   }
 
   /*
-  ---------------------------------------------------
+  =====================================================
   2. VERIFY TARGET ACCOUNT
-  ---------------------------------------------------
+  =====================================================
   */
 
   const targetResult = await client.query(
@@ -227,9 +168,9 @@ async function createTemporaryPassword({
   }
 
   /*
-  ---------------------------------------------------
-  3. APPLY ROLE RULES
-  ---------------------------------------------------
+  =====================================================
+  3. VERIFY ROLE PERMISSIONS
+  =====================================================
   */
 
   if (creatorRole === "super_admin") {
@@ -279,9 +220,101 @@ async function createTemporaryPassword({
   }
 
   /*
-  ---------------------------------------------------
-  4. GENERATE PASSWORD
-  ---------------------------------------------------
+  =====================================================
+  4. REQUIRE APPROVED REQUEST FOR PASSWORD RESET
+  =====================================================
+
+  A password_reset operation is impossible without
+  a matching approved request.
+
+  The request is locked to prevent concurrent use.
+  =====================================================
+  */
+
+  if (purpose === "password_reset") {
+    if (creatorRole !== "super_admin") {
+      throw new Error(
+        "Only Super Admin can process password reset requests."
+      );
+    }
+
+    if (!passwordResetRequestId) {
+      throw new Error(
+        "An approved password reset request is required."
+      );
+    }
+
+    const approvalResult = await client.query(
+      `
+      SELECT
+        id,
+        user_id,
+        showroom_id,
+        status,
+        reviewed_by,
+        reviewed_at,
+        temporary_password_reset_id
+
+      FROM public.password_reset_requests
+
+      WHERE id = $1
+
+      FOR UPDATE
+      `,
+      [passwordResetRequestId]
+    );
+
+    if (approvalResult.rowCount !== 1) {
+      throw new Error(
+        "Password reset approval request was not found."
+      );
+    }
+
+    const approval = approvalResult.rows[0];
+
+    if (approval.status !== "approved") {
+      throw new Error(
+        "Password reset request has not been approved."
+      );
+    }
+
+    if (
+      approval.user_id !== targetUserId ||
+      approval.showroom_id !== showroomId
+    ) {
+      throw new Error(
+        "Approved request does not match the target account."
+      );
+    }
+
+    if (
+      approval.temporary_password_reset_id !== null
+    ) {
+      throw new Error(
+        "This approved request has already been used."
+      );
+    }
+
+    if (!approval.reviewed_by || !approval.reviewed_at) {
+      throw new Error(
+        "The password reset approval record is incomplete."
+      );
+    }
+
+    /*
+      The approval row remains locked until the caller's
+      transaction commits or rolls back.
+    */
+  } else if (passwordResetRequestId !== null) {
+    throw new Error(
+      "Initial password creation cannot use a reset request."
+    );
+  }
+
+  /*
+  =====================================================
+  5. GENERATE TEMPORARY PASSWORD
+  =====================================================
   */
 
   const temporaryPassword =
@@ -291,9 +324,9 @@ async function createTemporaryPassword({
     await hashPassword(temporaryPassword);
 
   /*
-  ---------------------------------------------------
-  5. REVOKE PREVIOUS ACTIVE TEMPORARY PASSWORDS
-  ---------------------------------------------------
+  =====================================================
+  6. REVOKE PREVIOUS ACTIVE TEMPORARY PASSWORDS
+  =====================================================
   */
 
   await client.query(
@@ -315,13 +348,9 @@ async function createTemporaryPassword({
   );
 
   /*
-  ---------------------------------------------------
-  6. INVALIDATE OLD PERMANENT PASSWORD
-
-  Important:
-  A password reset must not allow the old
-  permanent password to remain usable.
-  ---------------------------------------------------
+  =====================================================
+  7. INVALIDATE OLD PERMANENT PASSWORD
+  =====================================================
   */
 
   const mustChangePassword =
@@ -361,12 +390,14 @@ async function createTemporaryPassword({
   }
 
   /*
-  ---------------------------------------------------
-  7. CREATE TEMPORARY PASSWORD RECORD
+  =====================================================
+  8. CREATE TEMPORARY PASSWORD RECORD
+  =====================================================
 
-  expires_at will be NULL.
-  Migration 013 must be updated to allow this.
-  ---------------------------------------------------
+  expires_at = NULL
+
+  Password remains valid until first successful use.
+  =====================================================
   */
 
   const resetResult = await client.query(
@@ -418,9 +449,9 @@ async function createTemporaryPassword({
   const reset = resetResult.rows[0];
 
   /*
-  ---------------------------------------------------
-  8. RETURN PASSWORD ONCE
-  ---------------------------------------------------
+  =====================================================
+  9. RETURN PASSWORD ONCE
+  =====================================================
   */
 
   return {

@@ -1,0 +1,1326 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#10132f">
+<title>Super Admin Dashboard | KistiSheba</title>
+
+<style>
+:root{
+  --navy:#10132f;
+  --navy2:#191d43;
+  --purple:#7657e8;
+  --purple2:#9876f5;
+  --bg:#f5f6fc;
+  --white:#fff;
+  --text:#242541;
+  --muted:#85879b;
+  --border:#ececf3;
+  --green:#15976a;
+  --red:#df5369;
+  --orange:#e59a38;
+  --blue:#4389dc;
+  --sidebar:260px;
+}
+*{box-sizing:border-box}
+body{
+  margin:0;
+  font-family:Arial,Helvetica,sans-serif;
+  background:var(--bg);
+  color:var(--text);
+}
+button,input,select{font-family:inherit}
+button{cursor:pointer}
+.layout{min-height:100vh}
+
+/* SIDEBAR */
+.sidebar{
+  width:var(--sidebar);
+  position:fixed;
+  top:0;left:0;bottom:0;
+  z-index:100;
+  display:flex;
+  flex-direction:column;
+  background:linear-gradient(180deg,#10132f,#1d2050 75%,#30236e);
+  color:#fff;
+  transition:transform .3s;
+}
+.brand{
+  height:78px;
+  display:flex;
+  align-items:center;
+  gap:12px;
+  padding:0 24px;
+  border-bottom:1px solid rgba(255,255,255,.09);
+  font-size:21px;
+  font-weight:800;
+}
+.logo{
+  width:40px;height:40px;
+  border-radius:12px;
+  display:grid;place-items:center;
+  background:linear-gradient(135deg,#b49aff,#6848dc);
+  box-shadow:0 6px 18px rgba(0,0,0,.2);
+}
+.admin-label{
+  margin:24px 20px 10px;
+  color:#9999c3;
+  font-size:10px;
+  font-weight:800;
+  letter-spacing:1.6px;
+}
+.nav{
+  flex:1;
+  overflow-y:auto;
+  padding:0 13px 20px;
+}
+.nav button{
+  width:100%;
+  height:46px;
+  display:flex;
+  align-items:center;
+  gap:13px;
+  padding:0 14px;
+  border:0;
+  border-radius:10px;
+  background:transparent;
+  color:#c5c5df;
+  text-align:left;
+  font-size:13px;
+  margin:3px 0;
+  transition:.2s;
+}
+.nav button:hover{
+  background:rgba(255,255,255,.08);
+  color:#fff;
+}
+.nav button.active{
+  color:#fff;
+  background:linear-gradient(100deg,#694bd5,#8b68ef);
+  box-shadow:0 7px 17px rgba(0,0,0,.15);
+}
+.nav-icon{
+  width:21px;
+  text-align:center;
+  font-size:16px;
+}
+.nav-count{
+  margin-left:auto;
+  min-width:21px;
+  height:21px;
+  padding:0 5px;
+  border-radius:20px;
+  display:grid;place-items:center;
+  color:#fff;
+  background:#e45a78;
+  font-size:10px;
+  font-weight:800;
+}
+.sidebar-bottom{
+  padding:17px;
+  border-top:1px solid rgba(255,255,255,.1);
+}
+.admin-profile{
+  display:flex;
+  align-items:center;
+  gap:11px;
+}
+.avatar{
+  width:39px;height:39px;
+  border-radius:50%;
+  display:grid;place-items:center;
+  background:linear-gradient(135deg,#a68bff,#6147c6);
+  font-weight:800;
+}
+.admin-info strong{display:block;font-size:12px}
+.admin-info span{font-size:10px;color:#b9b7dc}
+
+/* MAIN */
+.main{
+  margin-left:var(--sidebar);
+  min-height:100vh;
+}
+.topbar{
+  height:78px;
+  background:#fff;
+  border-bottom:1px solid var(--border);
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  padding:0 30px;
+  position:sticky;
+  top:0;
+  z-index:50;
+}
+.top-left,.top-right{
+  display:flex;align-items:center;gap:17px;
+}
+.menu-btn{
+  display:none;
+  border:0;background:none;
+  font-size:22px;color:var(--navy);
+}
+.page-heading strong{
+  display:block;font-size:17px;color:var(--navy);
+}
+.page-heading span{font-size:11px;color:var(--muted)}
+.top-right button{
+  border:0;background:#f5f3ff;
+  width:39px;height:39px;border-radius:11px;
+  color:var(--purple);font-size:16px;
+}
+.top-user{
+  display:flex;align-items:center;gap:10px;
+}
+.top-user .avatar{width:36px;height:36px}
+.top-user strong{font-size:12px;display:block}
+.top-user span{font-size:10px;color:var(--muted)}
+.content{padding:27px 30px 40px}
+.welcome{
+  border-radius:17px;
+  padding:25px 27px;
+  color:#fff;
+  background:linear-gradient(110deg,#191b48,#4a329a 65%,#8060e5);
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:15px;
+  overflow:hidden;
+  position:relative;
+}
+.welcome:after{
+  content:"";
+  position:absolute;
+  width:240px;height:240px;
+  right:7%;top:-140px;
+  border:1px solid rgba(255,255,255,.15);
+  border-radius:50%;
+  box-shadow:0 0 0 35px rgba(255,255,255,.035),
+             0 0 0 70px rgba(255,255,255,.025);
+}
+.welcome h1{font-size:23px;margin:0 0 9px;position:relative;z-index:1}
+.welcome p{font-size:12px;color:#d9d3f4;margin:0;position:relative;z-index:1}
+.welcome-date{
+  position:relative;z-index:1;
+  padding:11px 15px;
+  border-radius:10px;
+  background:rgba(255,255,255,.12);
+  border:1px solid rgba(255,255,255,.16);
+  font-size:11px;
+  white-space:nowrap;
+}
+.section-heading{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  margin:27px 0 15px;
+}
+.section-heading h2{font-size:15px;margin:0;color:var(--navy)}
+.section-heading span{font-size:11px;color:var(--muted)}
+.stats{
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:17px;
+}
+.stat-card{
+  background:#fff;
+  border:1px solid var(--border);
+  border-radius:14px;
+  padding:19px;
+  min-width:0;
+  box-shadow:0 3px 12px rgba(26,26,70,.025);
+}
+.stat-top{
+  display:flex;justify-content:space-between;
+  align-items:center;gap:10px;
+}
+.stat-icon{
+  width:42px;height:42px;
+  display:grid;place-items:center;
+  border-radius:12px;
+  font-size:19px;
+}
+.ic-purple{background:#f0ebff;color:#7657e8}
+.ic-blue{background:#eaf3ff;color:#4389dc}
+.ic-green{background:#e8f8f0;color:#15976a}
+.ic-orange{background:#fff3e5;color:#e59a38}
+.stat-card small{font-size:11px;color:var(--muted)}
+.stat-card h3{
+  font-size:25px;margin:15px 0 7px;
+  color:var(--navy);
+}
+.stat-card p{font-size:10px;color:var(--muted);margin:0}
+.stat-card p strong{color:var(--green)}
+.columns{
+  display:grid;
+  grid-template-columns:1.45fr 1fr;
+  gap:18px;
+  margin-top:21px;
+}
+.panel{
+  background:#fff;
+  border:1px solid var(--border);
+  border-radius:14px;
+  overflow:hidden;
+}
+.panel-head{
+  min-height:59px;
+  padding:17px 19px;
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:10px;
+  border-bottom:1px solid var(--border);
+}
+.panel-head h3{font-size:13px;margin:0;color:var(--navy)}
+.panel-head button{
+  border:0;background:#f1edff;
+  color:var(--purple);border-radius:7px;
+  padding:8px 11px;font-size:10px;font-weight:800;
+}
+.panel-body{padding:17px 19px}
+.activity{
+  display:flex;align-items:flex-start;gap:12px;
+  padding:12px 0;
+  border-bottom:1px solid #f1f1f5;
+}
+.activity:last-child{border-bottom:0}
+.activity-icon{
+  width:34px;height:34px;border-radius:10px;
+  display:grid;place-items:center;
+  background:#f1edff;color:var(--purple);
+  flex-shrink:0;
+}
+.activity strong{font-size:11px;display:block;margin:1px 0 5px}
+.activity p{font-size:10px;color:var(--muted);margin:0;line-height:1.5}
+.activity time{font-size:9px;color:#aaa;margin-left:auto;white-space:nowrap}
+.plan-row{
+  display:flex;justify-content:space-between;align-items:center;
+  margin:15px 0 7px;font-size:11px;
+}
+.plan-row strong{color:var(--navy)}
+.progress{
+  height:7px;border-radius:10px;background:#f0eff6;overflow:hidden;
+}
+.progress span{
+  display:block;height:100%;border-radius:10px;
+  background:linear-gradient(90deg,#6a4bd7,#a17cf7);
+}
+.quick-grid{
+  display:grid;grid-template-columns:repeat(2,1fr);gap:10px;
+}
+.quick-action{
+  padding:15px 12px;
+  text-align:left;
+  background:#faf9ff;
+  border:1px solid #efebff;
+  border-radius:11px;
+  color:var(--text);
+  transition:.2s;
+}
+.quick-action:hover{border-color:var(--purple);transform:translateY(-2px)}
+.quick-action span{font-size:19px;display:block;margin-bottom:9px}
+.quick-action strong{font-size:11px;display:block}
+.quick-action small{font-size:9px;color:var(--muted);display:block;margin-top:5px}
+
+/* DATA PAGES */
+.data-panel{margin-top:22px}
+.toolbar{
+  padding:15px 18px;
+  display:flex;align-items:center;gap:10px;
+  flex-wrap:wrap;
+  border-bottom:1px solid var(--border);
+}
+.toolbar input,.toolbar select{
+  height:37px;border:1px solid var(--border);
+  border-radius:8px;padding:0 11px;
+  outline:none;background:#fff;font-size:11px;
+  color:var(--text);
+}
+.toolbar input{flex:1;min-width:160px}
+.toolbar select{min-width:125px}
+.table-wrap{width:100%;overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:650px}
+th,td{
+  text-align:left;padding:14px 17px;
+  border-bottom:1px solid #f0f0f5;
+  font-size:11px;white-space:nowrap;
+}
+th{
+  color:#898ba0;background:#fafaff;
+  font-size:10px;font-weight:800;
+}
+td{color:#4a4b63}
+td strong{color:var(--navy)}
+.status{
+  display:inline-block;
+  padding:5px 9px;border-radius:20px;
+  font-size:9px;font-weight:800;
+}
+.status.active{color:#13865d;background:#e8f8f0}
+.status.pending{color:#bd7a20;background:#fff3df}
+.status.rejected{color:#ce4760;background:#ffedf0}
+.status.expired{color:#77798c;background:#efeff4}
+.action-btn{
+  border:0;border-radius:7px;
+  padding:7px 10px;font-size:10px;
+  font-weight:700;background:#f1edff;color:var(--purple);
+}
+.action-btn.danger{background:#fff0f2;color:var(--red)}
+.empty{padding:35px;text-align:center;color:var(--muted);font-size:12px}
+.page-view{display:none}
+.page-view.active{display:block}
+.notice-box{
+  margin:20px 0;padding:15px 17px;
+  border-radius:11px;background:#f1edff;
+  color:#59449f;font-size:11px;line-height:1.7;
+}
+
+/* MODAL */
+.modal-backdrop{
+  position:fixed;inset:0;z-index:300;
+  background:rgba(12,13,36,.58);
+  display:none;align-items:center;justify-content:center;
+  padding:16px;
+}
+.modal-backdrop.show{display:flex}
+.modal{
+  width:100%;max-width:430px;
+  background:#fff;border-radius:17px;
+  padding:24px;
+  box-shadow:0 20px 60px rgba(0,0,0,.2);
+}
+.modal-head{
+  display:flex;justify-content:space-between;align-items:center;
+  margin-bottom:20px;
+}
+.modal-head h3{font-size:16px;margin:0;color:var(--navy)}
+.close-modal{
+  width:30px;height:30px;border:0;border-radius:8px;
+  background:#f1f1f6;color:#555;font-size:17px;
+}
+.modal label{display:block;font-size:11px;font-weight:700;margin:14px 0 7px}
+.modal input,.modal select{
+  width:100%;height:43px;border:1px solid var(--border);
+  border-radius:9px;padding:0 11px;outline:none;
+}
+.modal-submit{
+  width:100%;height:45px;border:0;border-radius:9px;
+  background:linear-gradient(100deg,#6044d5,#9270f5);
+  color:#fff;font-weight:800;margin-top:20px;
+}
+.toast{
+  position:fixed;bottom:22px;right:22px;z-index:500;
+  max-width:calc(100% - 44px);
+  background:#202044;color:#fff;
+  padding:13px 17px;border-radius:10px;
+  font-size:11px;box-shadow:0 8px 25px rgba(0,0,0,.2);
+  display:none;
+}
+.toast.show{display:block}
+
+/* RESPONSIVE */
+@media(max-width:1100px){
+  .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:850px){
+  :root{--sidebar:260px}
+  .sidebar{transform:translateX(-100%)}
+  .sidebar.open{transform:translateX(0)}
+  .main{margin-left:0}
+  .menu-btn{display:block}
+  .topbar{padding:0 17px}
+  .content{padding:20px 17px 35px}
+  .columns{grid-template-columns:1fr}
+}
+@media(max-width:520px){
+  .top-user .user-text{display:none}
+  .topbar{height:68px}
+  .welcome{padding:21px;align-items:flex-start;flex-direction:column}
+  .welcome h1{font-size:19px}
+  .welcome-date{font-size:10px}
+  .stats{gap:10px}
+  .stat-card{padding:14px}
+  .stat-card h3{font-size:21px}
+  .stat-icon{width:35px;height:35px;font-size:16px}
+  .stat-card small{font-size:10px}
+  .quick-grid{gap:8px}
+}
+</style>
+</head>
+
+<body>
+<div class="layout">
+
+<!-- SIDEBAR -->
+<aside class="sidebar" id="sidebar">
+  <div class="brand">
+    <div class="logo">K</div>
+    <span>KistiSheba</span>
+  </div>
+
+  <div class="admin-label">MAIN MENU</div>
+
+  <nav class="nav" id="navigation">
+    <button class="active" data-page="overview">
+      <span class="nav-icon">▦</span> Overview
+    </button>
+
+    <button data-page="applications">
+      <span class="nav-icon">▤</span> Applications
+      <span class="nav-count" id="applicationCount">0</span>
+    </button>
+
+    <button data-page="showrooms">
+      <span class="nav-icon">▣</span> Showrooms
+    </button>
+
+    <button data-page="users">
+      <span class="nav-icon">♙</span> All Users
+    </button>
+
+    <div class="admin-label">SUBSCRIPTION & FINANCE</div>
+
+    <button data-page="plans">
+      <span class="nav-icon">◇</span> Subscription Plans
+    </button>
+
+    <button data-page="subscriptions">
+      <span class="nav-icon">◷</span> Subscriptions
+    </button>
+
+    <button data-page="payments">
+      <span class="nav-icon">৳</span> Payments
+    </button>
+
+    <div class="admin-label">PLATFORM CONTROL</div>
+
+    <button data-page="notifications">
+      <span class="nav-icon">♢</span> Notifications
+    </button>
+
+    <button data-page="audit">
+      <span class="nav-icon">☷</span> Audit Logs
+    </button>
+
+    <button data-page="settings">
+      <span class="nav-icon">⚙</span> Settings
+    </button>
+  </nav>
+
+  <div class="sidebar-bottom">
+    <div class="admin-profile">
+      <div class="avatar">SA</div>
+      <div class="admin-info">
+        <strong>Super Admin</strong>
+        <span>Platform Administrator</span>
+      </div>
+    </div>
+  </div>
+</aside>
+
+<!-- MAIN -->
+<main class="main">
+
+<header class="topbar">
+  <div class="top-left">
+    <button class="menu-btn" id="menuBtn">☰</button>
+    <div class="page-heading">
+      <strong id="currentPageTitle">Dashboard Overview</strong>
+      <span>KistiSheba / <span id="breadcrumb">Overview</span></span>
+    </div>
+  </div>
+
+  <div class="top-right">
+    <button type="button" title="Notifications" onclick="showToast('Notification center will be connected to the backend.')">♧</button>
+    <div class="top-user">
+      <div class="avatar">SA</div>
+      <div class="user-text">
+        <strong>Super Admin</strong>
+        <span>Administrator</span>
+      </div>
+    </div>
+  </div>
+</header>
+
+<div class="content">
+
+<!-- OVERVIEW -->
+<section class="page-view active" id="page-overview">
+
+  <div class="welcome">
+    <div>
+      <h1>Welcome to KistiSheba 👋</h1>
+      <p>Manage your platform, showrooms and subscriptions from one place.</p>
+    </div>
+    <div class="welcome-date" id="todayDate">Loading date...</div>
+  </div>
+
+  <div class="section-heading">
+    <h2>Platform Overview</h2>
+    <span>Sample dashboard figures</span>
+  </div>
+
+  <div class="stats">
+    <div class="stat-card">
+      <div class="stat-top">
+        <small>Total Showrooms</small>
+        <div class="stat-icon ic-purple">▣</div>
+      </div>
+      <h3 id="totalShowrooms">0</h3>
+      <p>Registered showrooms</p>
+    </div>
+
+    <div class="stat-card">
+      <div class="stat-top">
+        <small>Total Users</small>
+        <div class="stat-icon ic-blue">♙</div>
+      </div>
+      <h3 id="totalUsers">0</h3>
+      <p>All platform accounts</p>
+    </div>
+
+    <div class="stat-card">
+      <div class="stat-top">
+        <small>Active Subscriptions</small>
+        <div class="stat-icon ic-green">✓</div>
+      </div>
+      <h3 id="activeSubscriptions">0</h3>
+      <p>Currently active plans</p>
+    </div>
+
+    <div class="stat-card">
+      <div class="stat-top">
+        <small>Pending Applications</small>
+        <div class="stat-icon ic-orange">◷</div>
+      </div>
+      <h3 id="pendingApplications">0</h3>
+      <p>Waiting for review</p>
+    </div>
+  </div>
+
+  <div class="columns">
+    <div class="panel">
+      <div class="panel-head">
+        <h3>Recent Platform Activity</h3>
+        <button onclick="openPage('audit')">View All</button>
+      </div>
+      <div class="panel-body" id="activityList">
+        <div class="empty">No activity records available.</div>
+      </div>
+    </div>
+
+    <div>
+      <div class="panel">
+        <div class="panel-head">
+          <h3>Subscription Distribution</h3>
+        </div>
+        <div class="panel-body" id="planDistribution">
+          <div class="empty">No subscription data available.</div>
+        </div>
+      </div>
+
+      <div class="panel" style="margin-top:18px">
+        <div class="panel-head">
+          <h3>Quick Actions</h3>
+        </div>
+        <div class="panel-body">
+          <div class="quick-grid">
+            <button class="quick-action" onclick="openPage('applications')">
+              <span>▤</span>
+              <strong>Applications</strong>
+              <small>Review showroom requests</small>
+            </button>
+            <button class="quick-action" onclick="openPage('showrooms')">
+              <span>▣</span>
+              <strong>Showrooms</strong>
+              <small>Manage registered shops</small>
+            </button>
+            <button class="quick-action" onclick="openPage('plans')">
+              <span>◇</span>
+              <strong>Manage Plans</strong>
+              <small>Set subscription prices</small>
+            </button>
+            <button class="quick-action" onclick="openPage('notifications')">
+              <span>♢</span>
+              <strong>Notifications</strong>
+              <small>Send platform updates</small>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- APPLICATIONS -->
+<section class="page-view" id="page-applications">
+  <div class="section-heading">
+    <h2>Showroom Applications</h2>
+    <span>Review and manage applications</span>
+  </div>
+
+  <div class="panel data-panel">
+    <div class="toolbar">
+      <input id="applicationSearch" placeholder="Search showroom or owner...">
+      <select id="applicationFilter">
+        <option value="all">All Status</option>
+        <option value="pending">Pending</option>
+        <option value="approved">Approved</option>
+        <option value="rejected">Rejected</option>
+      </select>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>APPLICATION</th>
+            <th>SHOWROOM</th>
+            <th>OWNER</th>
+            <th>EMAIL</th>
+            <th>PLAN</th>
+            <th>STATUS</th>
+            <th>ACTION</th>
+          </tr>
+        </thead>
+        <tbody id="applicationTable"></tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- SHOWROOMS -->
+<section class="page-view" id="page-showrooms">
+  <div class="section-heading">
+    <h2>Showroom Management</h2>
+    <span>Manage tenant accounts</span>
+  </div>
+
+  <div class="panel data-panel">
+    <div class="toolbar">
+      <input id="showroomSearch" placeholder="Search showroom or owner...">
+      <select id="showroomFilter">
+        <option value="all">All Status</option>
+        <option value="active">Active</option>
+        <option value="suspended">Suspended</option>
+      </select>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>SHOWROOM ID</th>
+            <th>SHOWROOM</th>
+            <th>OWNER</th>
+            <th>PHONE</th>
+            <th>SUBSCRIPTION</th>
+            <th>STATUS</th>
+            <th>ACTION</th>
+          </tr>
+        </thead>
+        <tbody id="showroomTable"></tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- USERS -->
+<section class="page-view" id="page-users">
+  <div class="section-heading">
+    <h2>All Platform Users</h2>
+    <span>View platform account directory</span>
+  </div>
+
+  <div class="panel data-panel">
+    <div class="toolbar">
+      <input id="userSearch" placeholder="Search User ID, name or email...">
+      <select id="userFilter">
+        <option value="all">All Roles</option>
+        <option value="owner">Showroom Owner</option>
+        <option value="staff">Staff</option>
+        <option value="customer">Customer</option>
+        <option value="super_admin">Super Admin</option>
+      </select>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>USER ID</th>
+            <th>NAME</th>
+            <th>EMAIL</th>
+            <th>ROLE</th>
+            <th>SHOWROOM</th>
+            <th>STATUS</th>
+          </tr>
+        </thead>
+        <tbody id="userTable"></tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- PLANS -->
+<section class="page-view" id="page-plans">
+  <div class="section-heading">
+    <h2>Subscription Plans</h2>
+    <span>Configure platform subscription pricing</span>
+  </div>
+
+  <div class="notice-box">
+    Prices shown below are demonstration values only. Actual prices must be loaded from the backend.
+  </div>
+
+  <div class="panel data-panel">
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>PLAN</th>
+            <th>DURATION</th>
+            <th>PRICE (BDT)</th>
+            <th>STATUS</th>
+            <th>ACTION</th>
+          </tr>
+        </thead>
+        <tbody id="planTable"></tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- SUBSCRIPTIONS -->
+<section class="page-view" id="page-subscriptions">
+  <div class="section-heading">
+    <h2>Subscriptions</h2>
+    <span>Track showroom subscription periods</span>
+  </div>
+
+  <div class="panel data-panel">
+    <div class="toolbar">
+      <input id="subscriptionSearch" placeholder="Search showroom...">
+      <select id="subscriptionFilter">
+        <option value="all">All Status</option>
+        <option value="active">Active</option>
+        <option value="expired">Expired</option>
+      </select>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>SHOWROOM</th>
+            <th>PLAN</th>
+            <th>START DATE</th>
+            <th>EXPIRY DATE</th>
+            <th>PRICE</th>
+            <th>STATUS</th>
+          </tr>
+        </thead>
+        <tbody id="subscriptionTable"></tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- PAYMENTS -->
+<section class="page-view" id="page-payments">
+  <div class="section-heading">
+    <h2>Payment Management</h2>
+    <span>Subscription and other platform payments</span>
+  </div>
+  <div class="notice-box">
+    Payment verification will be connected to the backend and payment provider.
+    Never request or store a customer's card PIN, CVV or OTP.
+  </div>
+  <div class="panel data-panel">
+    <div class="toolbar">
+      <input id="paymentSearch" placeholder="Search payment reference...">
+      <select id="paymentFilter">
+        <option value="all">All Status</option>
+        <option value="pending">Pending</option>
+        <option value="verified">Verified</option>
+        <option value="rejected">Rejected</option>
+      </select>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>REFERENCE</th>
+            <th>SHOWROOM</th>
+            <th>AMOUNT</th>
+            <th>METHOD</th>
+            <th>DATE</th>
+            <th>STATUS</th>
+          </tr>
+        </thead>
+        <tbody id="paymentTable"></tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- NOTIFICATIONS -->
+<section class="page-view" id="page-notifications">
+  <div class="section-heading">
+    <h2>Platform Notifications</h2>
+    <span>Prepare announcements for users</span>
+  </div>
+
+  <div class="panel" style="max-width:650px">
+    <div class="panel-head"><h3>Send New Notification</h3></div>
+    <div class="panel-body">
+      <form id="notificationForm">
+        <label style="font-size:11px;font-weight:700">Recipient</label>
+        <select id="notificationTarget" style="width:100%;height:43px;border:1px solid var(--border);border-radius:8px;padding:0 10px;margin-top:8px">
+          <option value="all">All Users</option>
+          <option value="owners">Showroom Owners</option>
+          <option value="staff">Staff</option>
+          <option value="customers">Customers</option>
+        </select>
+
+        <label style="display:block;font-size:11px;font-weight:700;margin-top:17px">Notification Title</label>
+        <input id="notificationTitle" maxlength="120" required placeholder="Enter notification title" style="width:100%;height:43px;border:1px solid var(--border);border-radius:8px;padding:0 10px;margin-top:8px">
+
+        <label style="display:block;font-size:11px;font-weight:700;margin-top:17px">Message</label>
+        <textarea id="notificationBody" maxlength="2000" required placeholder="Write your announcement..." style="width:100%;height:110px;border:1px solid var(--border);border-radius:8px;padding:12px;margin-top:8px;resize:vertical"></textarea>
+
+        <button class="modal-submit" type="submit">Prepare Notification →</button>
+      </form>
+    </div>
+  </div>
+  <div class="notice-box">This demo only validates the notification form. It does not send notifications yet.</div>
+</section>
+
+<!-- AUDIT -->
+<section class="page-view" id="page-audit">
+  <div class="section-heading">
+    <h2>Audit Logs</h2>
+    <span>Platform security and admin activity</span>
+  </div>
+  <div class="panel data-panel">
+    <div class="toolbar">
+      <input id="auditSearch" placeholder="Search activity...">
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>TIME</th>
+            <th>ACTOR</th>
+            <th>ACTION</th>
+            <th>RESOURCE</th>
+            <th>DETAILS</th>
+          </tr>
+        </thead>
+        <tbody id="auditTable"></tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- SETTINGS -->
+<section class="page-view" id="page-settings">
+  <div class="section-heading">
+    <h2>Platform Settings</h2>
+    <span>Basic platform configuration interface</span>
+  </div>
+
+  <div class="panel" style="max-width:650px">
+    <div class="panel-head"><h3>General Settings</h3></div>
+    <div class="panel-body">
+      <label style="display:block;font-size:11px;font-weight:700">Platform Name</label>
+      <input value="KistiSheba" readonly style="width:100%;height:43px;border:1px solid var(--border);border-radius:8px;padding:0 11px;margin:8px 0 16px">
+
+      <label style="display:block;font-size:11px;font-weight:700">Default Timezone</label>
+      <input value="Asia/Dhaka" readonly style="width:100%;height:43px;border:1px solid var(--border);border-radius:8px;padding:0 11px;margin:8px 0 16px">
+
+      <label style="display:block;font-size:11px;font-weight:700">Default Currency</label>
+      <input value="BDT (৳)" readonly style="width:100%;height:43px;border:1px solid var(--border);border-radius:8px;padding:0 11px;margin:8px 0 16px">
+
+      <div class="notice-box">
+        These values are display-only placeholders. Production settings will be managed securely by the backend.
+      </div>
+    </div>
+  </div>
+</section>
+
+</div>
+</main>
+</div>
+
+<!-- MODAL -->
+<div class="modal-backdrop" id="modalBackdrop">
+  <div class="modal">
+    <div class="modal-head">
+      <h3 id="modalTitle">Edit Plan</h3>
+      <button class="close-modal" id="closeModal">×</button>
+    </div>
+    <div id="modalContent"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+
+/*
+  KistiSheba Super Admin Frontend Demo
+
+  All records below are sample display data.
+  No production database is connected.
+  Do not use this page as an authorization or security boundary.
+*/
+
+const demoData = {
+  applications: [],
+  showrooms: [],
+  users: [],
+  plans: [
+    {id:"monthly",name:"Monthly",months:1,price:500,active:true},
+    {id:"half_yearly",name:"Half-Yearly",months:6,price:2500,active:true},
+    {id:"yearly",name:"Yearly",months:12,price:4500,active:true},
+    {id:"two_years",name:"Two Years",months:24,price:8000,active:true},
+    {id:"lifetime",name:"Lifetime",months:120,price:25000,active:true}
+  ],
+  subscriptions: [],
+  payments: [],
+  audit: [],
+  activities: []
+};
+
+const pageTitles = {
+  overview:"Dashboard Overview",
+  applications:"Showroom Applications",
+  showrooms:"Showroom Management",
+  users:"All Platform Users",
+  plans:"Subscription Plans",
+  subscriptions:"Subscriptions",
+  payments:"Payment Management",
+  notifications:"Platform Notifications",
+  audit:"Audit Logs",
+  settings:"Platform Settings"
+};
+
+const $ = id => document.getElementById(id);
+
+function escapeHTML(value){
+  return String(value ?? "").replace(/[&<>"']/g, char => ({
+    "&":"&amp;",
+    "<":"&lt;",
+    ">":"&gt;",
+    '"':"&quot;",
+    "'":"&#39;"
+  })[char]);
+}
+
+function showToast(text){
+  const toast = $("toast");
+  toast.textContent = text;
+  toast.classList.add("show");
+  setTimeout(() => toast.classList.remove("show"),3000);
+}
+
+function openPage(page){
+  if(!pageTitles[page]) return;
+
+  document.querySelectorAll(".page-view").forEach(section=>{
+    section.classList.remove("active");
+  });
+
+  $("page-"+page).classList.add("active");
+
+  document.querySelectorAll("#navigation button[data-page]").forEach(button=>{
+    button.classList.toggle("active",button.dataset.page===page);
+  });
+
+  $("currentPageTitle").textContent=pageTitles[page];
+  $("breadcrumb").textContent=pageTitles[page];
+
+  $("sidebar").classList.remove("open");
+  window.scrollTo({top:0,behavior:"smooth"});
+}
+
+$("navigation").addEventListener("click",event=>{
+  const button=event.target.closest("button[data-page]");
+  if(button) openPage(button.dataset.page);
+});
+
+$("menuBtn").addEventListener("click",()=>{
+  $("sidebar").classList.toggle("open");
+});
+
+document.addEventListener("click",event=>{
+  if(window.innerWidth<=850 &&
+     !$("sidebar").contains(event.target) &&
+     !$("menuBtn").contains(event.target)){
+    $("sidebar").classList.remove("open");
+  }
+});
+
+$("todayDate").textContent=new Intl.DateTimeFormat("en-BD",{
+  dateStyle:"full",
+  timeZone:"Asia/Dhaka"
+}).format(new Date());
+
+function statusBadge(status){
+  const safe=["active","pending","rejected","expired","approved","suspended","verified"];
+  const value=safe.includes(status)?status:"pending";
+  return `<span class="status ${value}">${value.toUpperCase()}</span>`;
+}
+
+function renderDashboard(){
+  $("totalShowrooms").textContent=demoData.showrooms.length;
+  $("totalUsers").textContent=demoData.users.length;
+  $("activeSubscriptions").textContent=demoData.subscriptions.filter(x=>x.status==="active").length;
+  $("pendingApplications").textContent=demoData.applications.filter(x=>x.status==="pending").length;
+  $("applicationCount").textContent=demoData.applications.filter(x=>x.status==="pending").length;
+
+  $("activityList").innerHTML=demoData.activities.length
+    ? demoData.activities.map(item=>`
+      <div class="activity">
+        <div class="activity-icon">${escapeHTML(item.icon||"•")}</div>
+        <div>
+          <strong>${escapeHTML(item.title)}</strong>
+          <p>${escapeHTML(item.description)}</p>
+        </div>
+        <time>${escapeHTML(item.time)}</time>
+      </div>`).join("")
+    : '<div class="empty">No platform activity records available yet.</div>';
+
+  const total=demoData.subscriptions.length;
+  const plans=demoData.plans.map(plan=>{
+    const count=demoData.subscriptions.filter(s=>s.planId===plan.id).length;
+    const percentage=total?Math.round(count/total*100):0;
+    return `
+      <div class="plan-row">
+        <strong>${escapeHTML(plan.name)}</strong>
+        <span>${count} (${percentage}%)</span>
+      </div>
+      <div class="progress"><span style="width:${percentage}%"></span></div>`;
+  }).join("");
+
+  $("planDistribution").innerHTML=total?plans:
+    '<div class="empty">Subscription distribution will appear when real records are connected.</div>';
+}
+
+function renderApplications(){
+  const search=$("applicationSearch").value.toLowerCase();
+  const filter=$("applicationFilter").value;
+
+  const list=demoData.applications.filter(item=>{
+    const text=[item.id,item.showroom,item.owner,item.email].join(" ").toLowerCase();
+    return text.includes(search)&&(filter==="all"||item.status===filter);
+  });
+
+  $("applicationTable").innerHTML=list.length?list.map(item=>`
+    <tr>
+      <td><strong>${escapeHTML(item.id)}</strong></td>
+      <td>${escapeHTML(item.showroom)}</td>
+      <td>${escapeHTML(item.owner)}</td>
+      <td>${escapeHTML(item.email)}</td>
+      <td>${escapeHTML(item.plan)}</td>
+      <td>${statusBadge(item.status)}</td>
+      <td>
+        ${item.status==="pending"?`
+          <button class="action-btn" onclick="showToast('Application approval requires backend integration.')">Review</button>
+        `:"—"}
+      </td>
+    </tr>`).join(""):'<tr><td colspan="7" class="empty">No application records available.</td></tr>';
+}
+
+function renderShowrooms(){
+  const search=$("showroomSearch").value.toLowerCase();
+  const filter=$("showroomFilter").value;
+
+  const list=demoData.showrooms.filter(item=>{
+    const text=[item.id,item.name,item.owner,item.phone].join(" ").toLowerCase();
+    return text.includes(search)&&(filter==="all"||item.status===filter);
+  });
+
+  $("showroomTable").innerHTML=list.length?list.map(item=>`
+    <tr>
+      <td><strong>${escapeHTML(item.id)}</strong></td>
+      <td>${escapeHTML(item.name)}</td>
+      <td>${escapeHTML(item.owner)}</td>
+      <td>${escapeHTML(item.phone)}</td>
+      <td>${escapeHTML(item.plan)}</td>
+      <td>${statusBadge(item.status)}</td>
+      <td><button class="action-btn" onclick="showToast('Showroom actions require backend integration.')">Manage</button></td>
+    </tr>`).join(""):'<tr><td colspan="7" class="empty">No showroom records available.</td></tr>';
+}
+
+function renderUsers(){
+  const search=$("userSearch").value.toLowerCase();
+  const filter=$("userFilter").value;
+
+  const list=demoData.users.filter(item=>{
+    const text=[item.id,item.name,item.email,item.showroom].join(" ").toLowerCase();
+    return text.includes(search)&&(filter==="all"||item.role===filter);
+  });
+
+  $("userTable").innerHTML=list.length?list.map(item=>`
+    <tr>
+      <td><strong>${escapeHTML(item.id)}</strong></td>
+      <td>${escapeHTML(item.name)}</td>
+      <td>${escapeHTML(item.email)}</td>
+      <td>${escapeHTML(item.role.replace("_"," ").toUpperCase())}</td>
+      <td>${escapeHTML(item.showroom||"Platform")}</td>
+      <td>${statusBadge(item.status)}</td>
+    </tr>`).join(""):'<tr><td colspan="6" class="empty">No user records available.</td></tr>';
+}
+
+function renderPlans(){
+  $("planTable").innerHTML=demoData.plans.map(plan=>`
+    <tr>
+      <td><strong>${escapeHTML(plan.name)}</strong></td>
+      <td>${plan.months} Month${plan.months===1?"":"s"}</td>
+      <td>৳${Number(plan.price).toLocaleString("en-BD")}</td>
+      <td>${statusBadge(plan.active?"active":"expired")}</td>
+      <td><button class="action-btn" onclick="editPlan('${plan.id}')">Edit Price</button></td>
+    </tr>`).join("");
+}
+
+function renderSubscriptions(){
+  const search=$("subscriptionSearch").value.toLowerCase();
+  const filter=$("subscriptionFilter").value;
+  const list=demoData.subscriptions.filter(item=>
+    item.showroom.toLowerCase().includes(search)&&
+    (filter==="all"||item.status===filter)
+  );
+
+  $("subscriptionTable").innerHTML=list.length?list.map(item=>`
+    <tr>
+      <td><strong>${escapeHTML(item.showroom)}</strong></td>
+      <td>${escapeHTML(item.plan)}</td>
+      <td>${escapeHTML(item.start)}</td>
+      <td>${escapeHTML(item.expiry)}</td>
+      <td>৳${Number(item.price).toLocaleString("en-BD")}</td>
+      <td>${statusBadge(item.status)}</td>
+    </tr>`).join(""):'<tr><td colspan="6" class="empty">No subscription records available.</td></tr>';
+}
+
+function renderPayments(){
+  const search=$("paymentSearch").value.toLowerCase();
+  const filter=$("paymentFilter").value;
+  const list=demoData.payments.filter(item=>
+    [item.reference,item.showroom,item.method].join(" ").toLowerCase().includes(search)&&
+    (filter==="all"||item.status===filter)
+  );
+
+  $("paymentTable").innerHTML=list.length?list.map(item=>`
+    <tr>
+      <td><strong>${escapeHTML(item.reference)}</strong></td>
+      <td>${escapeHTML(item.showroom)}</td>
+      <td>৳${Number(item.amount).toLocaleString("en-BD")}</td>
+      <td>${escapeHTML(item.method)}</td>
+      <td>${escapeHTML(item.date)}</td>
+      <td>${statusBadge(item.status)}</td>
+    </tr>`).join(""):'<tr><td colspan="6" class="empty">No payment records available.</td></tr>';
+}
+
+function renderAudit(){
+  const search=$("auditSearch").value.toLowerCase();
+  const list=demoData.audit.filter(item=>
+    [item.actor,item.action,item.resource,item.details].join(" ").toLowerCase().includes(search)
+  );
+
+  $("auditTable").innerHTML=list.length?list.map(item=>`
+    <tr>
+      <td>${escapeHTML(item.time)}</td>
+      <td>${escapeHTML(item.actor)}</td>
+      <td>${escapeHTML(item.action)}</td>
+      <td>${escapeHTML(item.resource)}</td>
+      <td>${escapeHTML(item.details)}</td>
+    </tr>`).join(""):'<tr><td colspan="5" class="empty">No audit records available.</td></tr>';
+}
+
+/* PLAN EDIT MODAL */
+function editPlan(id){
+  const plan=demoData.plans.find(item=>item.id===id);
+  if(!plan)return;
+
+  $("modalTitle").textContent="Edit "+plan.name+" Plan";
+
+  $("modalContent").innerHTML=`
+    <form id="editPlanForm">
+      <label>Plan Name</label>
+      <input value="${escapeHTML(plan.name)}" readonly>
+      <label>Duration (Months)</label>
+      <input value="${plan.months}" readonly>
+      <label>Subscription Price (BDT)</label>
+      <input type="number" id="editPlanPrice" min="0" step="1" value="${Number(plan.price)}" required>
+      <button class="modal-submit" type="submit">Save Demo Price</button>
+    </form>`;
+
+  $("modalBackdrop").classList.add("show");
+
+  $("editPlanForm").addEventListener("submit",event=>{
+    event.preventDefault();
+    const price=Number($("editPlanPrice").value);
+    if(!Number.isSafeInteger(price)||price<0){
+      showToast("Enter a valid whole-number price.");
+      return;
+    }
+    plan.price=price;
+    renderPlans();
+    $("modalBackdrop").classList.remove("show");
+    showToast("Demo price updated in this page only.");
+  });
+}
+
+$("closeModal").addEventListener("click",()=>{
+  $("modalBackdrop").classList.remove("show");
+});
+
+$("modalBackdrop").addEventListener("click",event=>{
+  if(event.target===$("modalBackdrop")){
+    $("modalBackdrop").classList.remove("show");
+  }
+});
+
+$("notificationForm").addEventListener("submit",event=>{
+  event.preventDefault();
+  showToast("Notification form validated. Sending will be enabled after backend integration.");
+  $("notificationForm").reset();
+});
+
+/* TABLE FILTERS */
+[
+  ["applicationSearch",renderApplications],
+  ["applicationFilter",renderApplications],
+  ["showroomSearch",renderShowrooms],
+  ["showroomFilter",renderShowrooms],
+  ["userSearch",renderUsers],
+  ["userFilter",renderUsers],
+  ["subscriptionSearch",renderSubscriptions],
+  ["subscriptionFilter",renderSubscriptions],
+  ["paymentSearch",renderPayments],
+  ["paymentFilter",renderPayments],
+  ["auditSearch",renderAudit]
+].forEach(([id,fn])=>{
+  $(id).addEventListener("input",fn);
+  $(id).addEventListener("change",fn);
+});
+
+/* INITIAL RENDER */
+function renderAll(){
+  renderDashboard();
+  renderApplications();
+  renderShowrooms();
+  renderUsers();
+  renderPlans();
+  renderSubscriptions();
+  renderPayments();
+  renderAudit();
+}
+
+renderAll();
+</script>
+</body>
+</html>

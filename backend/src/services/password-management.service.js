@@ -224,10 +224,10 @@ async function createTemporaryPassword({
   4. REQUIRE APPROVED REQUEST FOR PASSWORD RESET
   =====================================================
 
-  A password_reset operation is impossible without
-  a matching approved request.
+  Password reset is possible only through an approved
+  Super Admin request.
 
-  The request is locked to prevent concurrent use.
+  The request is locked until transaction completion.
   =====================================================
   */
 
@@ -287,9 +287,7 @@ async function createTemporaryPassword({
       );
     }
 
-    if (
-      approval.temporary_password_reset_id !== null
-    ) {
+    if (approval.temporary_password_reset_id !== null) {
       throw new Error(
         "This approved request has already been used."
       );
@@ -301,10 +299,12 @@ async function createTemporaryPassword({
       );
     }
 
-    /*
-      The approval row remains locked until the caller's
-      transaction commits or rolls back.
-    */
+    if (approval.reviewed_by !== createdBy) {
+      throw new Error(
+        "Only the Super Admin who approved this request can process it."
+      );
+    }
+
   } else if (passwordResetRequestId !== null) {
     throw new Error(
       "Initial password creation cannot use a reset request."
@@ -397,6 +397,10 @@ async function createTemporaryPassword({
   expires_at = NULL
 
   Password remains valid until first successful use.
+
+  password_reset_request_id:
+  - NULL for initial password.
+  - Exact approved request ID for password reset.
   =====================================================
   */
 
@@ -409,6 +413,7 @@ async function createTemporaryPassword({
       created_by_showroom_id,
       temporary_password_hash,
       purpose,
+      password_reset_request_id,
       status,
       expires_at
     )
@@ -419,6 +424,7 @@ async function createTemporaryPassword({
       $4,
       $5,
       $6,
+      $7,
       'active',
       NULL
     )
@@ -436,7 +442,8 @@ async function createTemporaryPassword({
       createdBy,
       createdByShowroomId,
       temporaryPasswordHash,
-      purpose
+      purpose,
+      passwordResetRequestId
     ]
   );
 
@@ -451,6 +458,10 @@ async function createTemporaryPassword({
   /*
   =====================================================
   9. RETURN PASSWORD ONCE
+  =====================================================
+
+  Never store or log the plain temporary password.
+  The caller receives it once after transaction commit.
   =====================================================
   */
 

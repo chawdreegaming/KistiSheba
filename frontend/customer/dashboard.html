@@ -1,0 +1,661 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#10152f">
+<meta name="description" content="KistiSheba Customer Dashboard">
+<title>Customer Dashboard | KistiSheba</title>
+
+<style>
+:root{
+  --navy:#10152f;
+  --navy2:#20204b;
+  --purple:#7048d8;
+  --purple2:#9675f2;
+  --bg:#f4f5fb;
+  --white:#fff;
+  --text:#20243a;
+  --muted:#85899e;
+  --border:#e9eaf2;
+  --green:#159c70;
+  --red:#e05267;
+  --orange:#e69a35;
+  --shadow:0 8px 28px rgba(24,25,60,.07);
+}
+*{box-sizing:border-box}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--text);
+  font-family:Arial,Helvetica,sans-serif;
+}
+button{font:inherit;cursor:pointer}
+.app{min-height:100vh;display:flex}
+.sidebar{
+  width:250px;
+  background:linear-gradient(160deg,var(--navy),#29204d);
+  color:#fff;
+  padding:25px 17px;
+  position:fixed;
+  inset:0 auto 0 0;
+  z-index:10;
+  display:flex;
+  flex-direction:column;
+}
+.brand{
+  display:flex;align-items:center;gap:11px;
+  padding:0 9px 27px;
+  border-bottom:1px solid #ffffff20;
+}
+.brand-icon{
+  width:42px;height:42px;border-radius:13px;
+  background:linear-gradient(135deg,#9b7aff,#6545d0);
+  display:grid;place-items:center;font-size:22px;font-weight:900;
+}
+.brand h2{font-size:19px;margin:0}
+.brand small{display:block;color:#b9b5d5;font-size:11px;margin-top:4px}
+.menu-title{
+  color:#8e8aa9;font-size:10px;font-weight:bold;
+  letter-spacing:1.4px;padding:25px 12px 10px;
+}
+.nav{
+  display:flex;align-items:center;gap:12px;
+  width:100%;border:0;background:transparent;
+  color:#c7c5dc;padding:13px 13px;
+  border-radius:11px;text-align:left;margin:3px 0;
+  font-size:13px;transition:.2s;
+}
+.nav:hover,.nav.active{
+  color:#fff;background:linear-gradient(90deg,#7654d5,#6041b8);
+}
+.nav .ico{width:20px;text-align:center;font-size:16px}
+.sidebar-bottom{margin-top:auto}
+.profile-mini{
+  border-top:1px solid #ffffff20;padding:17px 7px 0;
+  display:flex;align-items:center;gap:10px;
+}
+.avatar{
+  width:39px;height:39px;border-radius:50%;
+  background:#8d70e6;display:grid;place-items:center;
+  font-weight:bold;color:#fff;flex-shrink:0;
+}
+.profile-mini strong{font-size:12px;display:block}
+.profile-mini small{font-size:10px;color:#aaa7c5}
+.main{
+  margin-left:250px;width:calc(100% - 250px);
+  padding:25px 30px 45px;
+}
+.topbar{
+  display:flex;align-items:center;justify-content:space-between;
+  gap:15px;margin-bottom:25px;
+}
+.page-heading h1{font-size:24px;margin:0 0 6px}
+.page-heading p{font-size:12px;color:var(--muted);margin:0}
+.top-actions{display:flex;align-items:center;gap:10px}
+.icon-btn{
+  width:42px;height:42px;border:1px solid var(--border);
+  background:#fff;border-radius:12px;color:#565a70;
+  position:relative;
+}
+.dot{
+  position:absolute;right:9px;top:8px;width:7px;height:7px;
+  background:var(--red);border-radius:50%;
+}
+.mobile-menu{display:none}
+.welcome{
+  background:linear-gradient(110deg,#211b4c,#6042b4 65%,#8a69e9);
+  border-radius:20px;padding:26px 28px;color:#fff;
+  display:flex;align-items:center;justify-content:space-between;
+  gap:20px;box-shadow:var(--shadow);margin-bottom:23px;
+  overflow:hidden;position:relative;
+}
+.welcome:after{
+  content:"";position:absolute;width:220px;height:220px;
+  border:35px solid #ffffff12;border-radius:50%;
+  right:12%;top:-130px;
+}
+.welcome h2{font-size:22px;margin:0 0 9px}
+.welcome p{font-size:12px;color:#ddd6ff;margin:0;line-height:1.7}
+.welcome-badge{
+  width:75px;height:75px;border-radius:22px;
+  background:#ffffff1c;display:grid;place-items:center;
+  font-size:35px;flex-shrink:0;z-index:1;
+}
+.section-title{
+  display:flex;align-items:center;justify-content:space-between;
+  margin:25px 0 14px;gap:10px;
+}
+.section-title h3{font-size:16px;margin:0}
+.section-title small{font-size:11px;color:var(--muted)}
+.stats{
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:15px;
+}
+.stat-card{
+  background:#fff;border:1px solid var(--border);
+  border-radius:16px;padding:18px;box-shadow:var(--shadow);
+  min-width:0;
+}
+.stat-top{display:flex;align-items:center;justify-content:space-between}
+.stat-icon{
+  width:39px;height:39px;border-radius:12px;
+  display:grid;place-items:center;font-size:18px;
+  background:#eee9ff;color:var(--purple);
+}
+.stat-card:nth-child(2) .stat-icon{background:#e4f7ef;color:var(--green)}
+.stat-card:nth-child(3) .stat-icon{background:#fff2df;color:var(--orange)}
+.stat-card:nth-child(4) .stat-icon{background:#ffe9ed;color:var(--red)}
+.stat-card p{font-size:11px;color:var(--muted);margin:15px 0 7px}
+.stat-card h2{font-size:22px;margin:0;overflow-wrap:anywhere}
+.stat-card small{font-size:10px;color:var(--muted);display:block;margin-top:7px}
+.content-grid{
+  display:grid;grid-template-columns:1.45fr 1fr;gap:17px;
+}
+.panel{
+  background:#fff;border:1px solid var(--border);
+  border-radius:16px;padding:19px;box-shadow:var(--shadow);
+  min-width:0;
+}
+.panel-head{
+  display:flex;justify-content:space-between;align-items:center;
+  gap:10px;margin-bottom:15px;
+}
+.panel-head h3{font-size:14px;margin:0}
+.link-btn{
+  border:0;background:transparent;color:var(--purple);
+  font-size:11px;font-weight:bold;padding:5px;
+}
+.purchase{
+  display:flex;align-items:center;gap:13px;
+  padding:13px 0;border-bottom:1px solid var(--border);
+}
+.purchase:last-child{border:0;padding-bottom:0}
+.product-icon{
+  width:48px;height:48px;border-radius:13px;
+  background:#f0edff;display:grid;place-items:center;
+  font-size:23px;flex-shrink:0;
+}
+.purchase-info{flex:1;min-width:0}
+.purchase-info strong{font-size:12px;display:block}
+.purchase-info small{font-size:10px;color:var(--muted);display:block;margin-top:5px}
+.purchase-price{text-align:right;white-space:nowrap}
+.purchase-price strong{font-size:12px;display:block}
+.purchase-price small{font-size:10px;color:var(--muted)}
+.status{
+  display:inline-block;padding:5px 9px;border-radius:20px;
+  font-size:9px;font-weight:bold;
+}
+.status.pending{background:#fff3df;color:#bd7a17}
+.status.paid{background:#e5f7ef;color:#13845e}
+.status.overdue{background:#ffe8ec;color:#cf3f58}
+.next-payment{
+  background:linear-gradient(135deg,#f4f0ff,#f9f7ff);
+  border:1px solid #e9e1ff;border-radius:14px;padding:17px;
+}
+.next-payment .label{font-size:11px;color:#77718f}
+.next-payment h2{font-size:26px;color:var(--purple);margin:10px 0}
+.next-payment .date{font-size:11px;color:#77718f}
+.payment-detail{
+  display:flex;justify-content:space-between;
+  border-top:1px solid #e6defb;padding-top:13px;margin-top:14px;
+  font-size:11px;
+}
+.payment-detail strong{color:var(--text)}
+.action-row{display:flex;gap:9px;margin-top:15px}
+.primary-btn,.secondary-btn{
+  border:0;border-radius:10px;padding:11px 14px;
+  font-size:11px;font-weight:bold;
+}
+.primary-btn{background:var(--purple);color:#fff}
+.secondary-btn{background:#eee9ff;color:var(--purple)}
+.table-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:570px}
+th,td{
+  padding:13px 11px;text-align:left;
+  border-bottom:1px solid var(--border);font-size:11px;
+}
+th{color:var(--muted);font-weight:bold;background:#fafaff}
+td{color:#45495d}
+.empty{
+  text-align:center;padding:30px 15px;color:var(--muted);
+  font-size:12px;line-height:1.7;
+}
+.empty .empty-icon{font-size:30px;margin-bottom:10px}
+.page{display:none}
+.page.active{display:block}
+.profile-grid{
+  display:grid;grid-template-columns:1fr 1fr;gap:15px;
+}
+.info-box{
+  border:1px solid var(--border);border-radius:12px;padding:15px;
+}
+.info-box small{display:block;color:var(--muted);font-size:10px;margin-bottom:7px}
+.info-box strong{font-size:12px;overflow-wrap:anywhere}
+.notice{
+  background:#fff8e9;border:1px solid #f5e6c6;
+  color:#926b2c;padding:12px 14px;border-radius:11px;
+  font-size:11px;line-height:1.6;margin-top:16px;
+}
+.receipt-row{
+  display:flex;align-items:center;justify-content:space-between;
+  gap:10px;padding:14px 0;border-bottom:1px solid var(--border);
+}
+.receipt-row:last-child{border:0}
+.receipt-row strong{font-size:11px}
+.receipt-row small{display:block;color:var(--muted);font-size:10px;margin-top:5px}
+.toast{
+  position:fixed;bottom:22px;left:50%;transform:translateX(-50%);
+  background:#242044;color:#fff;padding:12px 17px;
+  border-radius:10px;font-size:12px;display:none;
+  z-index:50;box-shadow:var(--shadow);
+}
+@media(max-width:1050px){
+  .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .content-grid{grid-template-columns:1fr}
+}
+@media(max-width:700px){
+  .sidebar{
+    transform:translateX(-100%);transition:.25s;
+    box-shadow:10px 0 30px #0002;
+  }
+  .sidebar.open{transform:translateX(0)}
+  .main{margin-left:0;width:100%;padding:18px 14px 35px}
+  .mobile-menu{display:inline-block}
+  .topbar{margin-bottom:18px}
+  .page-heading h1{font-size:20px}
+  .welcome{padding:21px 18px;border-radius:16px}
+  .welcome h2{font-size:18px}
+  .welcome-badge{width:55px;height:55px;font-size:26px}
+  .stats{gap:10px}
+  .stat-card{padding:14px}
+  .stat-card h2{font-size:18px}
+  .stat-card p{font-size:10px}
+  .panel{padding:15px}
+  .profile-grid{grid-template-columns:1fr}
+}
+@media(max-width:370px){
+  .stats{grid-template-columns:1fr}
+  .top-actions{gap:5px}
+  .icon-btn{width:37px;height:37px}
+}
+</style>
+</head>
+
+<body>
+<div class="app">
+
+<aside class="sidebar" id="sidebar">
+  <div class="brand">
+    <div class="brand-icon">K</div>
+    <div>
+      <h2>KistiSheba</h2>
+      <small>Customer Portal</small>
+    </div>
+  </div>
+
+  <div class="menu-title">CUSTOMER MENU</div>
+  <button class="nav active" data-page="dashboard"><span class="ico">⌂</span> Dashboard</button>
+  <button class="nav" data-page="purchases"><span class="ico">▣</span> My Purchases</button>
+  <button class="nav" data-page="installments"><span class="ico">▤</span> Installment Schedule</button>
+  <button class="nav" data-page="payments"><span class="ico">৳</span> Payment History</button>
+  <button class="nav" data-page="receipts"><span class="ico">▧</span> Receipts</button>
+
+  <div class="menu-title">ACCOUNT</div>
+  <button class="nav" data-page="profile"><span class="ico">♙</span> My Profile</button>
+  <button class="nav" data-page="help"><span class="ico">?</span> Help & Support</button>
+
+  <div class="sidebar-bottom">
+    <div class="profile-mini">
+      <div class="avatar">C</div>
+      <div>
+        <strong>Customer Account</strong>
+        <small>Customer ID: Not connected</small>
+      </div>
+    </div>
+  </div>
+</aside>
+
+<main class="main">
+  <header class="topbar">
+    <div style="display:flex;align-items:center;gap:11px">
+      <button class="icon-btn mobile-menu" id="menuToggle">☰</button>
+      <div class="page-heading">
+        <h1 id="pageTitle">Customer Dashboard</h1>
+        <p>Welcome to your KistiSheba account</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button class="icon-btn" onclick="showMessage('Notifications will be connected with the backend.')">
+        ♧<span class="dot"></span>
+      </button>
+      <button class="icon-btn" onclick="openPage('profile')">♙</button>
+    </div>
+  </header>
+
+  <!-- DASHBOARD -->
+  <section class="page active" id="dashboard">
+    <div class="welcome">
+      <div>
+        <h2>Welcome to KistiSheba!</h2>
+        <p>Manage your purchases, installments and payment records<br>
+        from one simple dashboard.</p>
+      </div>
+      <div class="welcome-badge">👋</div>
+    </div>
+
+    <div class="stats">
+      <div class="stat-card">
+        <div class="stat-top"><span class="stat-icon">▣</span></div>
+        <p>Total Purchases</p>
+        <h2 id="totalPurchases">0</h2>
+        <small>Your recorded purchases</small>
+      </div>
+      <div class="stat-card">
+        <div class="stat-top"><span class="stat-icon">৳</span></div>
+        <p>Total Paid</p>
+        <h2 id="totalPaid">৳0</h2>
+        <small>Payments recorded</small>
+      </div>
+      <div class="stat-card">
+        <div class="stat-top"><span class="stat-icon">◷</span></div>
+        <p>Outstanding</p>
+        <h2 id="outstanding">৳0</h2>
+        <small>Remaining installment balance</small>
+      </div>
+      <div class="stat-card">
+        <div class="stat-top"><span class="stat-icon">▤</span></div>
+        <p>Upcoming Installments</p>
+        <h2 id="upcomingCount">0</h2>
+        <small>Scheduled installments</small>
+      </div>
+    </div>
+
+    <div class="section-title">
+      <h3>Account Overview</h3>
+      <small>Current account information</small>
+    </div>
+
+    <div class="content-grid">
+      <div class="panel">
+        <div class="panel-head">
+          <h3>Recent Purchases</h3>
+          <button class="link-btn" onclick="openPage('purchases')">View All →</button>
+        </div>
+        <div id="recentPurchases" class="empty">
+          <div class="empty-icon">🛍️</div>
+          No purchase records are available yet.
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h3>Next Installment</h3></div>
+        <div class="next-payment">
+          <div class="label">Next due amount</div>
+          <h2 id="nextAmount">৳0</h2>
+          <div class="date" id="nextDate">No upcoming due date</div>
+          <div class="payment-detail">
+            <span>Installment status</span>
+            <strong id="nextStatus">No schedule</strong>
+          </div>
+          <div class="action-row">
+            <button class="primary-btn" onclick="openPage('installments')">View Schedule</button>
+            <button class="secondary-btn" onclick="openPage('payments')">History</button>
+          </div>
+        </div>
+        <div class="notice">
+          Online payment will become available after a secure payment gateway is connected.
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- PURCHASES -->
+  <section class="page" id="purchases">
+    <div class="section-title">
+      <h3>My Purchases</h3>
+      <small>Products purchased from this showroom</small>
+    </div>
+    <div class="panel">
+      <div id="purchaseList" class="empty">
+        <div class="empty-icon">🛍️</div>
+        No purchases found.<br>
+        Your showroom purchase records will appear here.
+      </div>
+    </div>
+  </section>
+
+  <!-- INSTALLMENTS -->
+  <section class="page" id="installments">
+    <div class="section-title">
+      <h3>Installment Schedule</h3>
+      <small>Your payment due dates and amounts</small>
+    </div>
+    <div class="panel">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Installment</th>
+              <th>Due Date</th>
+              <th>Amount</th>
+              <th>Paid</th>
+              <th>Remaining</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="installmentTable">
+            <tr><td colspan="6">
+              <div class="empty">
+                <div class="empty-icon">📅</div>
+                No installment schedule available.
+              </div>
+            </td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="notice">
+      Due dates shown here will be based on the schedule maintained by your showroom.
+      Any changes should be reflected in your account history.
+    </div>
+  </section>
+
+  <!-- PAYMENTS -->
+  <section class="page" id="payments">
+    <div class="section-title">
+      <h3>Payment History</h3>
+      <small>All payments recorded for your account</small>
+    </div>
+    <div class="panel">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Payment ID</th>
+              <th>Date</th>
+              <th>Method</th>
+              <th>Amount</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="paymentTable">
+            <tr><td colspan="5">
+              <div class="empty">
+                <div class="empty-icon">💳</div>
+                No payment records available.
+              </div>
+            </td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- RECEIPTS -->
+  <section class="page" id="receipts">
+    <div class="section-title">
+      <h3>My Receipts</h3>
+      <small>Payment receipts issued by your showroom</small>
+    </div>
+    <div class="panel">
+      <div id="receiptList" class="empty">
+        <div class="empty-icon">🧾</div>
+        No receipts available yet.
+      </div>
+    </div>
+    <div class="notice">
+      Only verified payments recorded by the showroom or confirmed online payments
+      should generate official receipts.
+    </div>
+  </section>
+
+  <!-- PROFILE -->
+  <section class="page" id="profile">
+    <div class="section-title">
+      <h3>My Profile</h3>
+      <small>Your registered customer information</small>
+    </div>
+    <div class="panel">
+      <div class="profile-grid">
+        <div class="info-box">
+          <small>Customer Name</small>
+          <strong id="profileName">Not connected</strong>
+        </div>
+        <div class="info-box">
+          <small>Customer ID</small>
+          <strong id="profileId">Not connected</strong>
+        </div>
+        <div class="info-box">
+          <small>Phone Number</small>
+          <strong id="profilePhone">Not connected</strong>
+        </div>
+        <div class="info-box">
+          <small>Email Address</small>
+          <strong id="profileEmail">Not connected</strong>
+        </div>
+        <div class="info-box">
+          <small>Showroom</small>
+          <strong id="profileShowroom">Not connected</strong>
+        </div>
+        <div class="info-box">
+          <small>NID Number</small>
+          <strong id="profileNid">••••••••••</strong>
+        </div>
+      </div>
+      <div class="notice">
+        Your NID is masked for privacy. Full NID information must never be displayed
+        in normal customer dashboard views.
+      </div>
+    </div>
+  </section>
+
+  <!-- HELP -->
+  <section class="page" id="help">
+    <div class="section-title"><h3>Help & Support</h3></div>
+    <div class="panel">
+      <h3 style="font-size:14px">Need help with your installments?</h3>
+      <p style="font-size:12px;color:var(--muted);line-height:1.8">
+        For payment corrections, due-date questions, or purchase information,
+        please contact the showroom where you made your purchase.
+      </p>
+      <div class="notice">
+        Support contact information will appear here when your showroom connects
+        its support details.
+      </div>
+    </div>
+  </section>
+
+  <div style="text-align:center;color:#999;font-size:10px;padding:30px 0 0">
+    © KistiSheba · Customer Portal
+  </div>
+</main>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+
+/*
+  KistiSheba Customer Dashboard
+  UI DEMO ONLY
+
+  No localStorage persistence.
+  No fake financial records.
+  No real payment processing.
+
+  Backend integration will later load only the authenticated
+  customer's records from the server.
+*/
+
+const pageTitles = {
+  dashboard:"Customer Dashboard",
+  purchases:"My Purchases",
+  installments:"Installment Schedule",
+  payments:"Payment History",
+  receipts:"My Receipts",
+  profile:"My Profile",
+  help:"Help & Support"
+};
+
+function openPage(page){
+  const target = document.getElementById(page);
+  if(!target) return;
+
+  document.querySelectorAll(".page").forEach(item=>{
+    item.classList.remove("active");
+  });
+
+  document.querySelectorAll(".nav").forEach(item=>{
+    item.classList.toggle("active",item.dataset.page===page);
+  });
+
+  target.classList.add("active");
+  document.getElementById("pageTitle").textContent =
+    pageTitles[page] || "Customer Portal";
+
+  document.getElementById("sidebar").classList.remove("open");
+  window.scrollTo({top:0,behavior:"smooth"});
+}
+
+document.querySelectorAll(".nav").forEach(button=>{
+  button.addEventListener("click",()=>{
+    openPage(button.dataset.page);
+  });
+});
+
+document.getElementById("menuToggle").addEventListener("click",()=>{
+  document.getElementById("sidebar").classList.toggle("open");
+});
+
+let toastTimer;
+
+function showMessage(message){
+  const toast = document.getElementById("toast");
+  toast.textContent = message;
+  toast.style.display = "block";
+
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=>{
+    toast.style.display = "none";
+  },2800);
+}
+
+/*
+  Future backend integration:
+
+  1. Authenticate the customer using a secure session/token.
+  2. Obtain customer identity and showroom membership from the server.
+  3. Load purchases belonging to that customer in that showroom.
+  4. Load installment schedules and verified payment records.
+  5. Load receipts issued by the showroom.
+  6. Never trust a customer ID or showroom ID supplied by the browser.
+  7. Backend must enforce tenant isolation on every request.
+  8. Online payments must be verified server-side before crediting.
+*/
+
+</script>
+</body>
+</html>

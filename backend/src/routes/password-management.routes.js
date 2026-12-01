@@ -29,6 +29,14 @@ const VALID_PURPOSES = new Set([
   "password_reset"
 ]);
 
+const VALID_REQUEST_STATUSES = new Set([
+  "pending",
+  "approved",
+  "rejected",
+  "completed",
+  "cancelled"
+]);
+
 function sendError(res, statusCode, message) {
   return res.status(statusCode).json({
     success: false,
@@ -43,15 +51,32 @@ function validUUID(value) {
   );
 }
 
-function readPurpose(body, defaultValue = "initial_password") {
+function readPurpose(
+  body,
+  defaultValue = "initial_password"
+) {
   const purpose =
-    typeof body.purpose === "string"
+    typeof body?.purpose === "string"
       ? body.purpose.trim()
       : defaultValue;
 
   return VALID_PURPOSES.has(purpose)
     ? purpose
     : null;
+}
+
+function requireSuperAdmin(req, res) {
+  if (req.user?.role !== "super_admin") {
+    sendError(
+      res,
+      403,
+      "Only Super Admin can perform this action."
+    );
+
+    return false;
+  }
+
+  return true;
 }
 
 function sendTemporaryPassword(res, result) {
@@ -72,22 +97,6 @@ function sendTemporaryPassword(res, result) {
     }
   });
 }
-
-/*
-=====================================================
-AUDIT LOG
-=====================================================
-
-Never store the plain temporary password.
-
-Only store:
-- Reset ID
-- Purpose
-- Target user
-- Actor
-- Creation event
-=====================================================
-*/
 
 async function createPasswordAuditLog({
   client,
@@ -134,32 +143,561 @@ async function createPasswordAuditLog({
   );
 }
 
+async function createRequestAuditLog({
+  client,
+  showroomId,
+  actorUserId,
+  requestId,
+  action,
+  oldStatus,
+  newStatus,
+  rejectionReason = null
+}) {
+  await client.query(
+    `
+    INSERT INTO public.audit_logs (
+      showroom_id,
+      actor_user_id,
+      action,
+      entity_type,
+      entity_id,
+      old_data,
+      new_data
+    )
+    VALUES (
+      $1,
+      $2,
+      $3,
+      'password_reset_request',
+      $4,
+      $5::jsonb,
+      $6::jsonb
+    )
+    `,
+    [
+      showroomId,
+      actorUserId,
+      action,
+      requestId,
+      JSON.stringify({
+        status: oldStatus
+      }),
+      JSON.stringify({
+        status: newStatus,
+        rejectionReason
+      })
+    ]
+  );
+}
+
 /*
 =====================================================
-SUPER ADMIN PASSWORD MANAGEMENT
+1. SUPER ADMIN: LIST PASSWORD RESET REQUESTS
+=====================================================
+
+GET /api/password-management/requests
+
+Optional query:
+?status=pending
+
+Supported:
+pending
+approved
+rejected
+completed
+cancelled
+
+Phone number is masked.
+Password hashes and sensitive information
+are never returned.
+=====================================================
+*/
+
+router.get(
+  "/requests",
+  authenticateToken,
+  async (req, res) => {
+    if (!requireSuperAdmin(req, res)) {
+      return;
+    }
+
+    const status =
+      typeof req.query.status === "string"
+        ? req.query.status.trim().toLowerCase()
+        : "pending";
+
+    if (!VALID_REQUEST_STATUSES.has(status)) {
+      return sendError(
+        res,
+        400,
+        "Invalid request status."
+      );
+    }
+
+    const client = await getAdminClient();
+
+    try {
+      const result = await client.query(
+        `
+        SELECT
+          pr.id AS request_id,
+          pr.user_id,
+          pr.showroom_id,
+          pr.status,
+          pr.reviewed_by,
+          pr.reviewed_at,
+          pr.rejection_reason,
+          pr.created_at,
+          pr.updated_at,
+
+          u.user_code,
+          u.full_name,
+          u.account_type,
+          u.status AS account_status,
+
+          CASE
+            WHEN u.phone IS NULL OR length(u.phone) < 5
+              THEN NULL
+            ELSE
+              left(u.phone, 3)
+              || repeat('*', GREATEST(length(u.phone) - 5, 2))
+              || right(u.phone, 2)
+          END AS masked_phone,
+
+          s.name AS showroom_name,
+          s.showroom_code
+
+        FROM public.password_reset_requests pr
+
+        INNER JOIN public.users u
+          ON u.id = pr.user_id
+         AND u.showroom_id = pr.showroom_id
+
+        INNER JOIN public.showrooms s
+          ON s.id = pr.showroom_id
+
+        WHERE pr.status = $1
+
+        ORDER BY pr.created_at ASC
+
+        LIMIT 200
+        `,
+        [status]
+      );
+
+      return res.json({
+        success: true,
+        status,
+        count: result.rowCount,
+        requests: result.rows
+      });
+
+    } catch (error) {
+      console.error(
+        "Password reset request list error:",
+        error.message
+      );
+
+      return sendError(
+        res,
+        500,
+        "Unable to load password reset requests."
+      );
+
+    } finally {
+      client.release();
+    }
+  }
+);
+
+/*
+=====================================================
+2. SUPER ADMIN: APPROVE OR REJECT REQUEST
+=====================================================
+
+PATCH /api/password-management/requests/:requestId/review
+
+Approve:
+{
+  "decision": "approve"
+}
+
+Reject:
+{
+  "decision": "reject",
+  "rejectionReason": "Account details could not be verified."
+}
+
+Only pending requests can be reviewed.
+=====================================================
+*/
+
+router.patch(
+  "/requests/:requestId/review",
+  authenticateToken,
+  async (req, res) => {
+    if (!requireSuperAdmin(req, res)) {
+      return;
+    }
+
+    const requestId = req.params.requestId;
+
+    if (!validUUID(requestId)) {
+      return sendError(
+        res,
+        400,
+        "Invalid password reset request ID."
+      );
+    }
+
+    const decision =
+      typeof req.body.decision === "string"
+        ? req.body.decision.trim().toLowerCase()
+        : "";
+
+    if (!["approve", "reject"].includes(decision)) {
+      return sendError(
+        res,
+        400,
+        "Decision must be approve or reject."
+      );
+    }
+
+    const rejectionReason =
+      typeof req.body.rejectionReason === "string"
+        ? req.body.rejectionReason.trim()
+        : "";
+
+    if (
+      decision === "reject" &&
+      !rejectionReason
+    ) {
+      return sendError(
+        res,
+        400,
+        "A rejection reason is required."
+      );
+    }
+
+    if (rejectionReason.length > 1000) {
+      return sendError(
+        res,
+        400,
+        "Rejection reason is too long."
+      );
+    }
+
+    const client = await getAdminClient();
+
+    try {
+      await client.query("BEGIN");
+
+      const requestResult = await client.query(
+        `
+        SELECT
+          id,
+          user_id,
+          showroom_id,
+          status
+
+        FROM public.password_reset_requests
+
+        WHERE id = $1
+
+        FOR UPDATE
+        `,
+        [requestId]
+      );
+
+      if (requestResult.rowCount !== 1) {
+        await client.query("ROLLBACK");
+
+        return sendError(
+          res,
+          404,
+          "Password reset request was not found."
+        );
+      }
+
+      const request = requestResult.rows[0];
+
+      if (request.status !== "pending") {
+        await client.query("ROLLBACK");
+
+        return sendError(
+          res,
+          409,
+          "This request has already been reviewed or closed."
+        );
+      }
+
+      const newStatus =
+        decision === "approve"
+          ? "approved"
+          : "rejected";
+
+      const savedReason =
+        decision === "reject"
+          ? rejectionReason
+          : null;
+
+      await client.query(
+        `
+        UPDATE public.password_reset_requests
+
+        SET
+          status = $2,
+          reviewed_by = $3,
+          reviewed_at = NOW(),
+          rejection_reason = $4
+
+        WHERE id = $1
+        `,
+        [
+          requestId,
+          newStatus,
+          req.user.userId,
+          savedReason
+        ]
+      );
+
+      await createRequestAuditLog({
+        client,
+        showroomId: request.showroom_id,
+        actorUserId: req.user.userId,
+        requestId,
+        action:
+          decision === "approve"
+            ? "PASSWORD_RESET_REQUEST_APPROVED"
+            : "PASSWORD_RESET_REQUEST_REJECTED",
+        oldStatus: "pending",
+        newStatus,
+        rejectionReason: savedReason
+      });
+
+      await client.query("COMMIT");
+
+      return res.json({
+        success: true,
+        message:
+          decision === "approve"
+            ? "Password reset request approved successfully."
+            : "Password reset request rejected successfully.",
+        request: {
+          id: requestId,
+          status: newStatus,
+          reviewedBy: req.user.userId,
+          rejectionReason: savedReason
+        }
+      });
+
+    } catch (error) {
+      try {
+        await client.query("ROLLBACK");
+      } catch (_) {}
+
+      console.error(
+        "Password reset request review error:",
+        error.message
+      );
+
+      return sendError(
+        res,
+        500,
+        "Unable to review password reset request."
+      );
+
+    } finally {
+      client.release();
+    }
+  }
+);
+
+/*
+=====================================================
+3. SUPER ADMIN: CREATE PASSWORD FROM APPROVED REQUEST
+=====================================================
+
+POST /api/password-management/requests/:requestId/temporary-password
+
+Rules:
+1. Request must exist.
+2. Request status must be approved.
+3. Request is locked during processing.
+4. Temporary password is created.
+5. Request becomes completed.
+6. Temporary password reset ID is linked.
+7. Same request cannot be used again.
+
+The migration adding
+temporary_password_reset_id must be applied
+before this endpoint is used.
+=====================================================
+*/
+
+router.post(
+  "/requests/:requestId/temporary-password",
+  authenticateToken,
+  async (req, res) => {
+    if (!requireSuperAdmin(req, res)) {
+      return;
+    }
+
+    const requestId = req.params.requestId;
+
+    if (!validUUID(requestId)) {
+      return sendError(
+        res,
+        400,
+        "Invalid password reset request ID."
+      );
+    }
+
+    const client = await getAdminClient();
+
+    try {
+      await client.query("BEGIN");
+
+      const requestResult = await client.query(
+        `
+        SELECT
+          id,
+          user_id,
+          showroom_id,
+          status,
+          reviewed_by,
+          reviewed_at
+
+        FROM public.password_reset_requests
+
+        WHERE id = $1
+
+        FOR UPDATE
+        `,
+        [requestId]
+      );
+
+      if (requestResult.rowCount !== 1) {
+        await client.query("ROLLBACK");
+
+        return sendError(
+          res,
+          404,
+          "Password reset request was not found."
+        );
+      }
+
+      const request = requestResult.rows[0];
+
+      if (request.status !== "approved") {
+        await client.query("ROLLBACK");
+
+        return sendError(
+          res,
+          409,
+          "Only an approved request can receive a temporary password."
+        );
+      }
+
+      const temporaryPassword =
+        await createTemporaryPassword({
+          client,
+          targetUserId: request.user_id,
+          showroomId: request.showroom_id,
+          createdBy: req.user.userId,
+          createdByShowroomId: null,
+          creatorRole: "super_admin",
+          purpose: "password_reset"
+        });
+
+      const updateResult = await client.query(
+        `
+        UPDATE public.password_reset_requests
+
+        SET
+          status = 'completed',
+          temporary_password_reset_id = $2
+
+        WHERE id = $1
+          AND status = 'approved'
+
+        RETURNING id
+        `,
+        [
+          requestId,
+          temporaryPassword.resetId
+        ]
+      );
+
+      if (updateResult.rowCount !== 1) {
+        const error = new Error(
+          "Unable to complete the approved password reset request."
+        );
+
+        error.statusCode = 409;
+        throw error;
+      }
+
+      await createPasswordAuditLog({
+        client,
+        showroomId: request.showroom_id,
+        actorUserId: req.user.userId,
+        targetUserId: request.user_id,
+        purpose: "password_reset",
+        resetId: temporaryPassword.resetId
+      });
+
+      await createRequestAuditLog({
+        client,
+        showroomId: request.showroom_id,
+        actorUserId: req.user.userId,
+        requestId,
+        action: "PASSWORD_RESET_REQUEST_COMPLETED",
+        oldStatus: "approved",
+        newStatus: "completed"
+      });
+
+      await client.query("COMMIT");
+
+      return sendTemporaryPassword(
+        res,
+        temporaryPassword
+      );
+
+    } catch (error) {
+      try {
+        await client.query("ROLLBACK");
+      } catch (_) {}
+
+      console.error(
+        "Approved password reset creation error:",
+        error.message
+      );
+
+      return sendError(
+        res,
+        error.statusCode || 500,
+        error.statusCode
+          ? error.message
+          : "Unable to create temporary password from this request."
+      );
+
+    } finally {
+      client.release();
+    }
+  }
+);
+
+/*
+=====================================================
+4. SUPER ADMIN: CREATE OWNER INITIAL PASSWORD
 =====================================================
 
 POST /api/password-management/admin/user/:userId
 
-Super Admin can:
+Only initial_password is allowed here.
 
-A. Create initial password for Owner:
-{
-  "showroomId": "SHOWROOM_UUID",
-  "purpose": "initial_password"
-}
-
-B. Create reset password for Owner, Staff or Customer:
-{
-  "showroomId": "SHOWROOM_UUID",
-  "purpose": "password_reset"
-}
-
-Forgot Password request must be approved
-before using purpose = password_reset.
-
-Showroom ID is required here because Super Admin
-manages accounts across different showrooms.
+Password reset must use an approved request.
 =====================================================
 */
 
@@ -167,12 +705,8 @@ router.post(
   "/admin/user/:userId",
   authenticateToken,
   async (req, res) => {
-    if (req.user.role !== "super_admin") {
-      return sendError(
-        res,
-        403,
-        "Only Super Admin can perform this action."
-      );
+    if (!requireSuperAdmin(req, res)) {
+      return;
     }
 
     const targetUserId = req.params.userId;
@@ -195,11 +729,11 @@ router.post(
       );
     }
 
-    if (!purpose) {
+    if (purpose !== "initial_password") {
       return sendError(
         res,
-        400,
-        "Invalid temporary password purpose."
+        403,
+        "Password reset can only be created from an approved Forgot Password request."
       );
     }
 
@@ -215,7 +749,7 @@ router.post(
         createdBy: req.user.userId,
         createdByShowroomId: null,
         creatorRole: "super_admin",
-        purpose
+        purpose: "initial_password"
       });
 
       await createPasswordAuditLog({
@@ -223,7 +757,7 @@ router.post(
         showroomId,
         actorUserId: req.user.userId,
         targetUserId,
-        purpose,
+        purpose: "initial_password",
         resetId: result.resetId
       });
 
@@ -237,7 +771,7 @@ router.post(
       } catch (_) {}
 
       console.error(
-        "Super Admin password management error:",
+        "Super Admin initial password error:",
         error.message
       );
 
@@ -246,7 +780,7 @@ router.post(
         error.statusCode || 400,
         error.statusCode
           ? error.message
-          : "Unable to create temporary password."
+          : "Unable to create Owner initial password."
       );
 
     } finally {
@@ -257,15 +791,14 @@ router.post(
 
 /*
 =====================================================
-SUPER ADMIN OWNER COMPATIBILITY ROUTE
+5. SUPER ADMIN OWNER COMPATIBILITY ROUTE
 =====================================================
 
 POST /api/password-management/owner/:ownerId
 
-This route is retained for existing frontend calls.
+Retained for existing frontend calls.
 
-Only Owner initial password or Owner password reset
-can be created through this route.
+Only Owner initial password is allowed.
 =====================================================
 */
 
@@ -273,12 +806,8 @@ router.post(
   "/owner/:ownerId",
   authenticateToken,
   async (req, res) => {
-    if (req.user.role !== "super_admin") {
-      return sendError(
-        res,
-        403,
-        "Only Super Admin can manage Owner passwords."
-      );
+    if (!requireSuperAdmin(req, res)) {
+      return;
     }
 
     const ownerId = req.params.ownerId;
@@ -301,11 +830,11 @@ router.post(
       );
     }
 
-    if (!purpose) {
+    if (purpose !== "initial_password") {
       return sendError(
         res,
-        400,
-        "Invalid temporary password purpose."
+        403,
+        "Password reset can only be created from an approved Forgot Password request."
       );
     }
 
@@ -346,7 +875,7 @@ router.post(
         createdBy: req.user.userId,
         createdByShowroomId: null,
         creatorRole: "super_admin",
-        purpose
+        purpose: "initial_password"
       });
 
       await createPasswordAuditLog({
@@ -354,7 +883,7 @@ router.post(
         showroomId,
         actorUserId: req.user.userId,
         targetUserId: ownerId,
-        purpose,
+        purpose: "initial_password",
         resetId: result.resetId
       });
 
@@ -368,7 +897,7 @@ router.post(
       } catch (_) {}
 
       console.error(
-        "Super Admin Owner password error:",
+        "Super Admin Owner initial password error:",
         error.message
       );
 
@@ -377,7 +906,7 @@ router.post(
         error.statusCode || 400,
         error.statusCode
           ? error.message
-          : "Unable to create Owner temporary password."
+          : "Unable to create Owner initial password."
       );
 
     } finally {
@@ -388,7 +917,7 @@ router.post(
 
 /*
 =====================================================
-SHOWROOM OWNER PASSWORD MANAGEMENT
+6. SHOWROOM OWNER: STAFF / CUSTOMER INITIAL PASSWORD
 =====================================================
 
 POST /api/password-management/user/:userId
@@ -398,14 +927,6 @@ Owner can ONLY create initial passwords for:
 - Customer
 
 Owner cannot reset forgotten passwords.
-
-Showroom ID comes from authenticated server-side
-tenant identity, never from request body.
-
-Body:
-{
-  "purpose": "initial_password"
-}
 =====================================================
 */
 
@@ -493,7 +1014,7 @@ router.post(
       }
 
       console.error(
-        "Owner password management error:",
+        "Owner initial password error:",
         error.message
       );
 

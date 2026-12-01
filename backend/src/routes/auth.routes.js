@@ -101,8 +101,6 @@ function publicUser(user) {
 /*
 =====================================================
 FIND ACCOUNT
-Trusted server-side Admin DB lookup.
-Never expose this connection to clients.
 =====================================================
 */
 
@@ -216,8 +214,6 @@ function validateLoginAccount(user) {
 /*
 =====================================================
 VERIFY PASSWORD
-Permanent password first.
-Temporary password second.
 =====================================================
 */
 
@@ -882,6 +878,103 @@ router.post(
         res,
         500,
         "Unable to change password."
+      );
+    }
+  }
+);
+
+/*
+=====================================================
+POST /api/auth/logout
+=====================================================
+
+Current JWT system uses auth_version.
+
+Logout increments auth_version, which invalidates
+all existing tokens for this account.
+
+This is account-wide logout, not device-specific logout.
+=====================================================
+*/
+
+router.post(
+  "/logout",
+  authenticateToken,
+  async (req, res) => {
+    try {
+      let result;
+
+      if (req.user.role === "super_admin") {
+        result = await adminQuery(
+          `
+          UPDATE public.users
+
+          SET
+            auth_version = COALESCE(auth_version, 1) + 1,
+            updated_at = NOW()
+
+          WHERE id = $1
+            AND account_type = 'super_admin'
+            AND showroom_id IS NULL
+            AND status = 'active'
+
+          RETURNING id
+          `,
+          [req.user.userId]
+        );
+      } else {
+        result = await withTenantTransaction(
+          req,
+          async (client) => {
+            return client.query(
+              `
+              UPDATE public.users
+
+              SET
+                auth_version = COALESCE(auth_version, 1) + 1,
+                updated_at = NOW()
+
+              WHERE id = $1
+                AND showroom_id = $2
+                AND account_type = $3
+                AND status = 'active'
+
+              RETURNING id
+              `,
+              [
+                req.user.userId,
+                req.user.tenantId,
+                req.user.role
+              ]
+            );
+          }
+        );
+      }
+
+      if (!result || result.rowCount !== 1) {
+        return sendError(
+          res,
+          401,
+          "Unable to end this login session."
+        );
+      }
+
+      return res.status(200).json({
+        success: true,
+        message: "Logged out successfully.",
+        logoutScope: "all_devices"
+      });
+
+    } catch (error) {
+      console.error(
+        "Logout error:",
+        error.message
+      );
+
+      return sendError(
+        res,
+        500,
+        "Unable to complete logout."
       );
     }
   }

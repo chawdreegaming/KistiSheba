@@ -2,6 +2,8 @@
 "use strict";
 
 const express = require("express");
+const rateLimit = require("express-rate-limit");
+
 const { getClient } = require("../config/database");
 
 const {
@@ -11,7 +13,9 @@ const {
 
 const {
   OTP_LENGTH,
+  OTP_EXPIRY_MINUTES,
   MAX_OTP_ATTEMPTS,
+  generateActivationCode,
   hashActivationCode,
   verifyActivationCode
 } = require("../utils/activation-code");
@@ -24,12 +28,22 @@ const {
   validateActivationPurpose
 } = require("../utils/activation-grant");
 
+const {
+  sendActivationOtp
+} = require("../services/email.service");
+
 const router = express.Router();
 
 const ALLOWED_PURPOSES = new Set([
   "initial_activation",
   "password_reset"
 ]);
+
+const GENERIC_REQUEST_MESSAGE =
+  "If the account is eligible, a verification code will be sent to its registered email address.";
+
+const GENERIC_VERIFY_MESSAGE =
+  "The verification code is invalid, expired, or unavailable.";
 
 function sendError(res, statusCode, message) {
   return res.status(statusCode).json({
@@ -43,55 +57,360 @@ function cleanString(value, maxLength = 100) {
   return value.trim().slice(0, maxLength);
 }
 
-function isUuid(value) {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+function createLimiter(windowMs, limit, message) {
+  return rateLimit({
+    windowMs,
+    limit,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    message: {
+      success: false,
+      message
+    },
+    handler(req, res) {
+      return res.status(429).json({
+        success: false,
+        message
+      });
+    }
+  });
 }
 
+const requestLimiter = createLimiter(
+  15 * 60 * 1000,
+  10,
+  "Too many verification requests. Please try again later."
+);
 
-/*
-=====================================================
-POST /api/auth/activation/request
+const verifyLimiter = createLimiter(
+  15 * 60 * 1000,
+  20,
+  "Too many verification attempts. Please try again later."
+);
 
-OTP delivery is disabled until an SMS provider
-has been configured and verified.
-=====================================================
-*/
+const passwordLimiter = createLimiter(
+  15 * 60 * 1000,
+  10,
+  "Too many password requests. Please try again later."
+);
 
-router.post("/request", async (req, res) => {
-  return res.status(503).json({
-    success: false,
-    code: "SMS_PROVIDER_NOT_CONFIGURED",
-    message:
-      "Account activation is temporarily unavailable. Please try again later."
+// ==================================================
+// POST /api/activation/request
+// Request an email OTP using User ID.
+// ==================================================
+
+router.post("/request", requestLimiter, async (req, res) => {
+  const userCode = cleanString(req.body?.userId, 60);
+  const purpose = cleanString(req.body?.purpose, 30);
+
+  if (
+    !userCode ||
+    !purpose ||
+    !ALLOWED_PURPOSES.has(purpose)
+  ) {
+    return sendError(
+      res,
+      400,
+      "User ID and a valid verification purpose are required."
+    );
+  }
+
+  let client;
+  let tokenId = null;
+  let userEmail = null;
+  let otp = null;
+  let userId = null;
+
+  try {
+    client = await getClient();
+    await client.query("BEGIN");
+
+    // Lock the user row to serialize OTP requests.
+    const userResult = await client.query(
+      `
+      SELECT
+        id,
+        user_code,
+        email,
+        account_type,
+        password_hash,
+        must_change_password,
+        status
+
+      FROM users
+
+      WHERE user_code = $1
+
+      FOR UPDATE
+      `,
+      [userCode]
+    );
+
+    if (userResult.rowCount !== 1) {
+      await client.query("ROLLBACK");
+
+      return res.status(202).json({
+        success: true,
+        message: GENERIC_REQUEST_MESSAGE
+      });
+    }
+
+    const user = userResult.rows[0];
+
+    const eligibleAccount =
+      user.status === "active" &&
+      ["owner", "staff", "customer"].includes(user.account_type) &&
+      typeof user.email === "string" &&
+      user.email.trim().length > 0;
+
+    const eligiblePurpose =
+      purpose === "initial_activation"
+        ? user.password_hash === null &&
+          user.must_change_password === true
+        : Boolean(user.password_hash);
+
+    if (!eligibleAccount || !eligiblePurpose) {
+      await client.query("ROLLBACK");
+
+      return res.status(202).json({
+        success: true,
+        message: GENERIC_REQUEST_MESSAGE
+      });
+    }
+
+    // Prevent frequent OTP requests for the same account.
+    const recentResult = await client.query(
+      `
+      SELECT
+        COUNT(*)::INTEGER AS request_count,
+        MAX(created_at) AS last_request_at
+
+      FROM account_activation_tokens
+
+      WHERE user_id = $1
+        AND purpose = $2
+        AND created_at > NOW() - INTERVAL '24 hours'
+      `,
+      [user.id, purpose]
+    );
+
+    const recentCount = Number(
+      recentResult.rows[0]?.request_count || 0
+    );
+
+    const lastRequestAt =
+      recentResult.rows[0]?.last_request_at;
+
+    if (recentCount >= 5) {
+      await client.query("ROLLBACK");
+
+      return res.status(202).json({
+        success: true,
+        message: GENERIC_REQUEST_MESSAGE
+      });
+    }
+
+    if (lastRequestAt) {
+      const secondsSinceLastRequest =
+        (Date.now() - new Date(lastRequestAt).getTime()) / 1000;
+
+      if (secondsSinceLastRequest < 60) {
+        await client.query("ROLLBACK");
+
+        return res.status(202).json({
+          success: true,
+          message: GENERIC_REQUEST_MESSAGE
+        });
+      }
+    }
+
+    // Revoke any previous unused OTP.
+    await client.query(
+      `
+      UPDATE account_activation_tokens
+
+      SET revoked_at = NOW()
+
+      WHERE user_id = $1
+        AND purpose = $2
+        AND used_at IS NULL
+        AND revoked_at IS NULL
+      `,
+      [user.id, purpose]
+    );
+
+    otp = generateActivationCode();
+
+    const tokenHash = hashActivationCode(
+      String(user.id),
+      otp,
+      purpose
+    );
+
+    const tokenResult = await client.query(
+      `
+      INSERT INTO account_activation_tokens (
+        user_id,
+        token_hash,
+        purpose,
+        delivery_channel,
+        expires_at,
+        attempt_count,
+        max_attempts,
+        delivery_status
+      )
+
+      VALUES (
+        $1,
+        $2,
+        $3,
+        'email',
+        NOW() + ($4 * INTERVAL '1 minute'),
+        0,
+        $5,
+        'pending'
+      )
+
+      RETURNING id
+      `,
+      [
+        user.id,
+        tokenHash,
+        purpose,
+        OTP_EXPIRY_MINUTES,
+        MAX_OTP_ATTEMPTS
+      ]
+    );
+
+    tokenId = tokenResult.rows[0].id;
+    userId = user.id;
+    userEmail = user.email.trim();
+
+    await client.query("COMMIT");
+
+  } catch (error) {
+    if (client) {
+      try {
+        await client.query("ROLLBACK");
+      } catch (_) {
+        // Ignore rollback errors.
+      }
+    }
+
+    console.error(
+      "[ACTIVATION REQUEST ERROR]",
+      error.message
+    );
+
+    return sendError(
+      res,
+      500,
+      "Unable to process the verification request."
+    );
+
+  } finally {
+    if (client) client.release();
+  }
+
+  // Send the email only after the database transaction commits.
+  try {
+    const delivery = await sendActivationOtp({
+      to: userEmail,
+      code: otp,
+      purpose,
+      expiresInMinutes: OTP_EXPIRY_MINUTES
+    });
+
+    // Mark the token as sent only after Resend accepts it.
+    const updateClient = await getClient();
+
+    try {
+      await updateClient.query(
+        `
+        UPDATE account_activation_tokens
+
+        SET delivery_status = 'sent'
+
+        WHERE id = $1
+          AND user_id = $2
+          AND used_at IS NULL
+          AND revoked_at IS NULL
+        `,
+        [tokenId, userId]
+      );
+    } finally {
+      updateClient.release();
+    }
+
+    // Do not log OTP, email address, or grant.
+    console.log(
+      "[ACTIVATION EMAIL] Provider accepted message:",
+      delivery.messageId
+    );
+
+  } catch (error) {
+    console.error(
+      "[ACTIVATION EMAIL ERROR]",
+      error.message
+    );
+
+    // Never leave an undelivered OTP usable.
+    try {
+      const cleanupClient = await getClient();
+
+      try {
+        await cleanupClient.query(
+          `
+          UPDATE account_activation_tokens
+
+          SET
+            delivery_status = 'failed',
+            revoked_at = NOW()
+
+          WHERE id = $1
+            AND used_at IS NULL
+            AND revoked_at IS NULL
+          `,
+          [tokenId]
+        );
+      } finally {
+        cleanupClient.release();
+      }
+    } catch (cleanupError) {
+      console.error(
+        "[ACTIVATION CLEANUP ERROR]",
+        cleanupError.message
+      );
+    }
+  }
+
+  return res.status(202).json({
+    success: true,
+    message: GENERIC_REQUEST_MESSAGE
   });
 });
 
 
-/*
-=====================================================
-POST /api/auth/activation/verify
+// ==================================================
+// POST /api/activation/verify
+// Verify OTP and create a short-lived grant.
+// ==================================================
 
-Verify OTP and create a short-lived activation grant.
+router.post("/verify", verifyLimiter, async (req, res) => {
+  const userCode = cleanString(req.body?.userId, 60);
+  const code = cleanString(req.body?.code, OTP_LENGTH);
+  const purpose = cleanString(req.body?.purpose, 30);
 
-Body:
-{
-  "userId": "KS-OWN-XXXXXXXXXXXX",
-  "code": "123456",
-  "purpose": "initial_activation"
-}
-=====================================================
-*/
-
-router.post("/verify", async (req, res) => {
-  const userCode = cleanString(req.body.userId, 60);
-  const code = cleanString(req.body.code, OTP_LENGTH);
-  const purpose = cleanString(req.body.purpose, 30);
-
-  if (!userCode || !code || !purpose) {
+  if (
+    !userCode ||
+    !code ||
+    !purpose ||
+    !ALLOWED_PURPOSES.has(purpose)
+  ) {
     return sendError(
       res,
       400,
-      "User ID, OTP and purpose are required."
+      "Invalid verification information."
     );
   }
 
@@ -99,30 +418,23 @@ router.post("/verify", async (req, res) => {
     return sendError(
       res,
       400,
-      "OTP must contain exactly 6 digits."
+      "The verification code must contain 6 digits."
     );
   }
 
-  if (!ALLOWED_PURPOSES.has(purpose)) {
-    return sendError(
-      res,
-      400,
-      "Invalid activation purpose."
-    );
-  }
-
-  const client = await getClient();
+  let client;
 
   try {
+    client = await getClient();
     await client.query("BEGIN");
 
     const userResult = await client.query(
       `
       SELECT
         id,
-        user_code,
         password_hash,
         must_change_password,
+        account_type,
         status
 
       FROM users
@@ -140,47 +452,30 @@ router.post("/verify", async (req, res) => {
       return sendError(
         res,
         400,
-        "Invalid activation information."
+        GENERIC_VERIFY_MESSAGE
       );
     }
 
     const user = userResult.rows[0];
 
-    if (user.status !== "active") {
+    const eligibleAccount =
+      user.status === "active" &&
+      ["owner", "staff", "customer"].includes(user.account_type);
+
+    const eligiblePurpose =
+      purpose === "initial_activation"
+        ? user.password_hash === null &&
+          user.must_change_password === true
+        : Boolean(user.password_hash);
+
+    if (!eligibleAccount || !eligiblePurpose) {
       await client.query("ROLLBACK");
 
       return sendError(
         res,
-        403,
-        "This account is not active."
+        400,
+        GENERIC_VERIFY_MESSAGE
       );
-    }
-
-    if (purpose === "initial_activation") {
-      if (
-        user.password_hash !== null ||
-        user.must_change_password !== true
-      ) {
-        await client.query("ROLLBACK");
-
-        return sendError(
-          res,
-          409,
-          "This account does not require initial activation."
-        );
-      }
-    }
-
-    if (purpose === "password_reset") {
-      if (!user.password_hash) {
-        await client.query("ROLLBACK");
-
-        return sendError(
-          res,
-          409,
-          "This account must complete initial activation first."
-        );
-      }
     }
 
     const tokenResult = await client.query(
@@ -190,12 +485,15 @@ router.post("/verify", async (req, res) => {
         token_hash,
         expires_at,
         attempt_count,
-        max_attempts
+        max_attempts,
+        delivery_status
 
       FROM account_activation_tokens
 
       WHERE user_id = $1
         AND purpose = $2
+        AND delivery_channel = 'email'
+        AND delivery_status = 'sent'
         AND used_at IS NULL
         AND revoked_at IS NULL
         AND expires_at > NOW()
@@ -215,20 +513,24 @@ router.post("/verify", async (req, res) => {
       return sendError(
         res,
         400,
-        "No valid activation code was found. Request a new code."
+        GENERIC_VERIFY_MESSAGE
       );
     }
 
     const activation = tokenResult.rows[0];
 
-    if (
-      activation.attempt_count >=
-      Math.min(activation.max_attempts, MAX_OTP_ATTEMPTS)
-    ) {
+    const attemptLimit = Math.min(
+      Number(activation.max_attempts),
+      MAX_OTP_ATTEMPTS
+    );
+
+    if (Number(activation.attempt_count) >= attemptLimit) {
       await client.query(
         `
         UPDATE account_activation_tokens
+
         SET revoked_at = NOW()
+
         WHERE id = $1
         `,
         [activation.id]
@@ -238,8 +540,8 @@ router.post("/verify", async (req, res) => {
 
       return sendError(
         res,
-        429,
-        "Maximum OTP attempts exceeded. Request a new code."
+        400,
+        GENERIC_VERIFY_MESSAGE
       );
     }
 
@@ -251,23 +553,25 @@ router.post("/verify", async (req, res) => {
     );
 
     if (!valid) {
-      const newAttemptCount = activation.attempt_count + 1;
+      const nextAttempt =
+        Number(activation.attempt_count) + 1;
 
       await client.query(
         `
         UPDATE account_activation_tokens
+
         SET
           attempt_count = $1,
           revoked_at = CASE
-            WHEN $1 >= LEAST(max_attempts, $2)
-            THEN NOW()
+            WHEN $1 >= $2 THEN NOW()
             ELSE revoked_at
           END
+
         WHERE id = $3
         `,
         [
-          newAttemptCount,
-          MAX_OTP_ATTEMPTS,
+          nextAttempt,
+          attemptLimit,
           activation.id
         ]
       );
@@ -277,32 +581,29 @@ router.post("/verify", async (req, res) => {
       return sendError(
         res,
         400,
-        newAttemptCount >= MAX_OTP_ATTEMPTS
-          ? "Maximum OTP attempts exceeded. Request a new code."
-          : "Incorrect OTP."
+        GENERIC_VERIFY_MESSAGE
       );
     }
 
-    /*
-     * Consume the OTP before issuing a grant.
-     * Both operations are part of the same transaction.
-     */
+    // Consume the OTP exactly once.
     await client.query(
       `
       UPDATE account_activation_tokens
+
       SET used_at = NOW()
+
       WHERE id = $1
       `,
       [activation.id]
     );
 
-    /*
-     * Revoke older unused grants for this purpose.
-     */
+    // Revoke previous unused grants.
     await client.query(
       `
       UPDATE account_activation_grants
+
       SET revoked_at = NOW()
+
       WHERE user_id = $1
         AND purpose = $2
         AND consumed_at IS NULL
@@ -322,6 +623,7 @@ router.post("/verify", async (req, res) => {
         purpose,
         expires_at
       )
+
       VALUES (
         $1,
         $2,
@@ -341,299 +643,313 @@ router.post("/verify", async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      message: "OTP verified successfully.",
+      message: "Verification successful.",
       activationGrant: grant,
       expiresInMinutes: GRANT_EXPIRY_MINUTES
     });
 
   } catch (error) {
-    try {
-      await client.query("ROLLBACK");
-    } catch (_) {
-      // Ignore rollback errors.
+    if (client) {
+      try {
+        await client.query("ROLLBACK");
+      } catch (_) {
+        // Ignore rollback errors.
+      }
     }
 
-    console.error("Activation verification error:", error);
+    console.error(
+      "[ACTIVATION VERIFY ERROR]",
+      error.message
+    );
 
     return sendError(
       res,
       500,
-      "Unable to verify activation code."
+      "Unable to verify the code."
     );
 
   } finally {
-    client.release();
+    if (client) client.release();
   }
 });
 
 
-/*
-=====================================================
-POST /api/auth/activation/set-password
+// ==================================================
+// POST /api/activation/set-password
+// Set initial password or reset existing password.
+// ==================================================
 
-Body:
-{
-  "activationGrant": "...",
-  "newPassword": "..."
-}
-=====================================================
-*/
-
-router.post("/set-password", async (req, res) => {
-  const grant = cleanString(
-    req.body.activationGrant,
-    100
-  );
-
-  const newPassword =
-    typeof req.body.newPassword === "string"
-      ? req.body.newPassword
-      : "";
-
-  if (!grant || !newPassword) {
-    return sendError(
-      res,
-      400,
-      "Activation grant and new password are required."
-    );
-  }
-
-  try {
-    validatePassword(newPassword);
-  } catch (error) {
-    return sendError(
-      res,
-      400,
-      error.message
-    );
-  }
-
-  let grantHash;
-
-  try {
-    grantHash = hashActivationGrant(grant);
-  } catch (_) {
-    return sendError(
-      res,
-      400,
-      "Invalid activation grant."
-    );
-  }
-
-  const client = await getClient();
-
-  try {
-    await client.query("BEGIN");
-
-    const grantResult = await client.query(
-      `
-      SELECT
-        id,
-        user_id,
-        grant_hash,
-        purpose,
-        expires_at
-
-      FROM account_activation_grants
-
-      WHERE grant_hash = $1
-        AND consumed_at IS NULL
-        AND revoked_at IS NULL
-        AND expires_at > NOW()
-
-      FOR UPDATE
-      `,
-      [grantHash]
+router.post(
+  "/set-password",
+  passwordLimiter,
+  async (req, res) => {
+    const grant = cleanString(
+      req.body?.activationGrant,
+      100
     );
 
-    if (grantResult.rowCount !== 1) {
-      await client.query("ROLLBACK");
+    const newPassword =
+      typeof req.body?.newPassword === "string"
+        ? req.body.newPassword
+        : "";
 
+    if (!grant || !newPassword) {
       return sendError(
         res,
         400,
-        "Invalid, expired or already used activation grant."
+        "Activation grant and new password are required."
       );
     }
 
-    const activationGrant = grantResult.rows[0];
-
-    validateActivationPurpose(activationGrant.purpose);
-
-    if (
-      !verifyActivationGrant(
-        grant,
-        activationGrant.grant_hash
-      )
-    ) {
-      await client.query("ROLLBACK");
-
+    try {
+      validatePassword(newPassword);
+    } catch (error) {
       return sendError(
         res,
         400,
-        "Invalid activation grant."
+        error.message
       );
     }
 
-    const userResult = await client.query(
-      `
-      SELECT
-        id,
-        password_hash,
-        must_change_password,
-        status
+    let grantHash;
 
-      FROM users
-
-      WHERE id = $1
-
-      FOR UPDATE
-      `,
-      [activationGrant.user_id]
-    );
-
-    if (userResult.rowCount !== 1) {
-      await client.query("ROLLBACK");
-
+    try {
+      grantHash = hashActivationGrant(grant);
+    } catch (_) {
       return sendError(
         res,
-        404,
-        "Account not found."
+        400,
+        "Invalid or expired activation grant."
       );
     }
 
-    const user = userResult.rows[0];
+    let client;
 
-    if (user.status !== "active") {
-      await client.query("ROLLBACK");
+    try {
+      client = await getClient();
+      await client.query("BEGIN");
 
-      return sendError(
-        res,
-        403,
-        "This account is not active."
+      const grantResult = await client.query(
+        `
+        SELECT
+          id,
+          user_id,
+          grant_hash,
+          purpose,
+          expires_at
+
+        FROM account_activation_grants
+
+        WHERE grant_hash = $1
+          AND consumed_at IS NULL
+          AND revoked_at IS NULL
+          AND expires_at > NOW()
+
+        FOR UPDATE
+        `,
+        [grantHash]
       );
-    }
 
-    if (activationGrant.purpose === "initial_activation") {
+      if (grantResult.rowCount !== 1) {
+        await client.query("ROLLBACK");
+
+        return sendError(
+          res,
+          400,
+          "Invalid or expired activation grant."
+        );
+      }
+
+      const activationGrant = grantResult.rows[0];
+
+      validateActivationPurpose(activationGrant.purpose);
+
       if (
-        user.password_hash !== null ||
-        user.must_change_password !== true
+        !verifyActivationGrant(
+          grant,
+          activationGrant.grant_hash
+        )
       ) {
         await client.query("ROLLBACK");
 
         return sendError(
           res,
-          409,
-          "Initial account activation is no longer available."
+          400,
+          "Invalid or expired activation grant."
         );
       }
-    }
 
-    if (activationGrant.purpose === "password_reset") {
-      if (!user.password_hash) {
+      const userResult = await client.query(
+        `
+        SELECT
+          id,
+          password_hash,
+          must_change_password,
+          account_type,
+          status
+
+        FROM users
+
+        WHERE id = $1
+
+        FOR UPDATE
+        `,
+        [activationGrant.user_id]
+      );
+
+      if (userResult.rowCount !== 1) {
         await client.query("ROLLBACK");
 
         return sendError(
           res,
-          409,
-          "Initial account activation is required."
+          400,
+          "Invalid or expired activation grant."
         );
       }
+
+      const user = userResult.rows[0];
+
+      if (
+        user.status !== "active" ||
+        !["owner", "staff", "customer"].includes(user.account_type)
+      ) {
+        await client.query("ROLLBACK");
+
+        return sendError(
+          res,
+          400,
+          "Invalid or expired activation grant."
+        );
+      }
+
+      if (activationGrant.purpose === "initial_activation") {
+        if (
+          user.password_hash !== null ||
+          user.must_change_password !== true
+        ) {
+          await client.query("ROLLBACK");
+
+          return sendError(
+            res,
+            400,
+            "Invalid or expired activation grant."
+          );
+        }
+      }
+
+      if (activationGrant.purpose === "password_reset") {
+        if (!user.password_hash) {
+          await client.query("ROLLBACK");
+
+          return sendError(
+            res,
+            400,
+            "Invalid or expired activation grant."
+          );
+        }
+      }
+
+      const passwordHash = await hashPassword(newPassword);
+
+      const updateResult = await client.query(
+        `
+        UPDATE users
+
+        SET
+          password_hash = $1,
+          must_change_password = FALSE,
+          updated_at = NOW()
+
+        WHERE id = $2
+          AND status = 'active'
+
+        RETURNING id
+        `,
+        [passwordHash, user.id]
+      );
+
+      if (updateResult.rowCount !== 1) {
+        throw new Error("Password update failed.");
+      }
+
+      // Consume this grant exactly once.
+      await client.query(
+        `
+        UPDATE account_activation_grants
+
+        SET consumed_at = NOW()
+
+        WHERE id = $1
+        `,
+        [activationGrant.id]
+      );
+
+      // Revoke remaining unused OTPs.
+      await client.query(
+        `
+        UPDATE account_activation_tokens
+
+        SET revoked_at = NOW()
+
+        WHERE user_id = $1
+          AND purpose = $2
+          AND used_at IS NULL
+          AND revoked_at IS NULL
+        `,
+        [user.id, activationGrant.purpose]
+      );
+
+      // Revoke all other unused grants.
+      await client.query(
+        `
+        UPDATE account_activation_grants
+
+        SET revoked_at = NOW()
+
+        WHERE user_id = $1
+          AND purpose = $2
+          AND id <> $3
+          AND consumed_at IS NULL
+          AND revoked_at IS NULL
+        `,
+        [
+          user.id,
+          activationGrant.purpose,
+          activationGrant.id
+        ]
+      );
+
+      await client.query("COMMIT");
+
+      return res.status(200).json({
+        success: true,
+        message: "Password created successfully. You can now log in."
+      });
+
+    } catch (error) {
+      if (client) {
+        try {
+          await client.query("ROLLBACK");
+        } catch (_) {
+          // Ignore rollback errors.
+        }
+      }
+
+      console.error(
+        "[ACTIVATION PASSWORD ERROR]",
+        error.message
+      );
+
+      return sendError(
+        res,
+        500,
+        "Unable to set the account password."
+      );
+
+    } finally {
+      if (client) client.release();
     }
-
-    const passwordHash = await hashPassword(newPassword);
-
-    const updateResult = await client.query(
-      `
-      UPDATE users
-
-      SET
-        password_hash = $1,
-        must_change_password = FALSE,
-        updated_at = NOW()
-
-      WHERE id = $2
-        AND status = 'active'
-
-      RETURNING id
-      `,
-      [passwordHash, user.id]
-    );
-
-    if (updateResult.rowCount !== 1) {
-      throw new Error("Password update failed.");
-    }
-
-    /*
-     * Consume the grant exactly once.
-     */
-    await client.query(
-      `
-      UPDATE account_activation_grants
-      SET consumed_at = NOW()
-      WHERE id = $1
-      `,
-      [activationGrant.id]
-    );
-
-    /*
-     * Revoke all remaining unused activation codes
-     * and grants for this user and purpose.
-     */
-    await client.query(
-      `
-      UPDATE account_activation_tokens
-      SET revoked_at = NOW()
-      WHERE user_id = $1
-        AND purpose = $2
-        AND used_at IS NULL
-        AND revoked_at IS NULL
-      `,
-      [user.id, activationGrant.purpose]
-    );
-
-    await client.query(
-      `
-      UPDATE account_activation_grants
-      SET revoked_at = NOW()
-      WHERE user_id = $1
-        AND purpose = $2
-        AND id <> $3
-        AND consumed_at IS NULL
-        AND revoked_at IS NULL
-      `,
-      [
-        user.id,
-        activationGrant.purpose,
-        activationGrant.id
-      ]
-    );
-
-    await client.query("COMMIT");
-
-    return res.status(200).json({
-      success: true,
-      message: "Password created successfully. You can now log in."
-    });
-
-  } catch (error) {
-    try {
-      await client.query("ROLLBACK");
-    } catch (_) {
-      // Ignore rollback errors.
-    }
-
-    console.error("Activation password setup error:", error);
-
-    return sendError(
-      res,
-      500,
-      "Unable to set account password."
-    );
-
-  } finally {
-    client.release();
   }
-});
+);
 
 module.exports = router;

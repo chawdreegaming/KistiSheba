@@ -1,0 +1,945 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<meta name="theme-color" content="#10132f">
+<title>Staff Dashboard | KistiSheba</title>
+
+<style>
+:root{
+  --navy:#10132f;
+  --purple:#7657e8;
+  --purple2:#9673f5;
+  --bg:#f5f6fc;
+  --white:#fff;
+  --text:#242541;
+  --muted:#85879b;
+  --border:#ececf3;
+  --green:#15976a;
+  --red:#df5369;
+  --orange:#e59a38;
+  --blue:#4389dc;
+  --sidebar:250px;
+}
+*{box-sizing:border-box}
+body{
+  margin:0;
+  font-family:Arial,Helvetica,sans-serif;
+  background:var(--bg);
+  color:var(--text);
+}
+button,input,select{font-family:inherit}
+button{cursor:pointer}
+.sidebar{
+  position:fixed;
+  left:0;top:0;bottom:0;
+  width:var(--sidebar);
+  z-index:100;
+  display:flex;
+  flex-direction:column;
+  background:linear-gradient(180deg,#10132f,#202354 75%,#342570);
+  color:white;
+  transition:transform .3s;
+}
+.brand{
+  height:75px;
+  display:flex;
+  align-items:center;
+  gap:11px;
+  padding:0 21px;
+  border-bottom:1px solid rgba(255,255,255,.1);
+  font-size:21px;
+  font-weight:800;
+}
+.logo{
+  width:40px;height:40px;
+  border-radius:12px;
+  display:grid;place-items:center;
+  background:linear-gradient(135deg,#b49aff,#6848dc);
+}
+.nav{
+  flex:1;
+  overflow-y:auto;
+  padding:14px 12px;
+}
+.nav-label{
+  margin:15px 9px 8px;
+  font-size:10px;
+  font-weight:800;
+  color:#9999c3;
+  letter-spacing:1.5px;
+}
+.nav button{
+  width:100%;
+  height:44px;
+  display:flex;
+  align-items:center;
+  gap:12px;
+  padding:0 13px;
+  margin:3px 0;
+  border:0;
+  border-radius:10px;
+  background:transparent;
+  color:#c5c5df;
+  text-align:left;
+  font-size:12px;
+}
+.nav button:hover{background:rgba(255,255,255,.08);color:white}
+.nav button.active{
+  color:white;
+  background:linear-gradient(100deg,#694bd5,#8b68ef);
+}
+.nav button[hidden]{display:none}
+.nav-icon{width:20px;text-align:center;font-size:16px}
+.sidebar-bottom{
+  padding:16px;
+  border-top:1px solid rgba(255,255,255,.1);
+}
+.profile-mini{display:flex;align-items:center;gap:10px}
+.avatar{
+  width:38px;height:38px;
+  border-radius:50%;
+  display:grid;place-items:center;
+  background:linear-gradient(135deg,#a68bff,#6147c6);
+  color:#fff;font-weight:800;
+}
+.profile-mini strong{display:block;font-size:12px}
+.profile-mini small{font-size:10px;color:#b9b7dc}
+
+.main{margin-left:var(--sidebar);min-height:100vh}
+.topbar{
+  height:73px;
+  background:#fff;
+  border-bottom:1px solid var(--border);
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  padding:0 27px;
+  position:sticky;top:0;z-index:50;
+}
+.top-left,.top-right{display:flex;align-items:center;gap:14px}
+.menu-btn{
+  display:none;border:0;background:none;
+  color:var(--navy);font-size:22px;
+}
+.page-title strong{display:block;font-size:15px;color:var(--navy)}
+.page-title span{font-size:10px;color:var(--muted)}
+.top-user{display:flex;align-items:center;gap:9px}
+.top-user .avatar{width:35px;height:35px}
+.top-user strong{display:block;font-size:11px}
+.top-user small{font-size:9px;color:var(--muted)}
+.top-right button{
+  width:37px;height:37px;
+  border:0;border-radius:10px;
+  background:#f2efff;color:var(--purple);
+}
+.content{padding:24px 27px 40px}
+.welcome{
+  padding:22px 24px;
+  border-radius:15px;
+  color:#fff;
+  background:linear-gradient(110deg,#191b48,#493394 68%,#8060e5);
+  display:flex;justify-content:space-between;
+  align-items:center;gap:12px;
+}
+.welcome h1{font-size:21px;margin:0 0 7px}
+.welcome p{font-size:11px;color:#d9d3f4;margin:0}
+.staff-code{
+  padding:11px 14px;
+  border:1px solid rgba(255,255,255,.18);
+  border-radius:10px;
+  background:rgba(255,255,255,.12);
+  font-size:10px;white-space:nowrap;
+}
+.section-heading{
+  display:flex;justify-content:space-between;
+  align-items:center;gap:10px;
+  margin:24px 0 13px;
+}
+.section-heading h2{font-size:14px;margin:0;color:var(--navy)}
+.section-heading span{font-size:10px;color:var(--muted)}
+.stats{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:13px;
+}
+.stat{
+  padding:17px;
+  background:#fff;
+  border:1px solid var(--border);
+  border-radius:13px;
+  min-width:0;
+}
+.stat-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.stat small{font-size:10px;color:var(--muted)}
+.stat-icon{
+  width:36px;height:36px;border-radius:10px;
+  display:grid;place-items:center;font-size:16px;
+}
+.purple{background:#f0ebff;color:#7657e8}
+.blue{background:#eaf3ff;color:#4389dc}
+.green{background:#e8f8f0;color:#15976a}
+.orange{background:#fff3e5;color:#e59a38}
+.stat h3{font-size:22px;color:var(--navy);margin:13px 0 5px}
+.stat p{font-size:9px;color:var(--muted);margin:0}
+.columns{
+  display:grid;grid-template-columns:1.25fr 1fr;
+  gap:16px;margin-top:18px;
+}
+.panel{
+  background:#fff;border:1px solid var(--border);
+  border-radius:13px;overflow:hidden;
+}
+.panel-head{
+  min-height:55px;padding:15px 17px;
+  display:flex;justify-content:space-between;
+  align-items:center;gap:10px;
+  border-bottom:1px solid var(--border);
+}
+.panel-head h3{font-size:12px;margin:0;color:var(--navy)}
+.panel-head button{
+  border:0;border-radius:7px;padding:7px 10px;
+  background:#f1edff;color:var(--purple);
+  font-size:9px;font-weight:800;
+}
+.panel-body{padding:15px 17px}
+.quick-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:9px}
+.quick{
+  padding:13px 10px;
+  background:#faf9ff;
+  border:1px solid #efebff;
+  border-radius:10px;
+  text-align:left;color:var(--text);
+}
+.quick:hover{border-color:var(--purple)}
+.quick span{display:block;font-size:19px;margin-bottom:8px}
+.quick strong{display:block;font-size:10px}
+.quick small{display:block;font-size:9px;color:var(--muted);margin-top:4px}
+.quick[hidden]{display:none}
+.activity{
+  display:flex;align-items:flex-start;gap:10px;
+  padding:11px 0;border-bottom:1px solid #f0f0f5;
+}
+.activity:last-child{border:0}
+.activity-icon{
+  width:31px;height:31px;flex-shrink:0;
+  display:grid;place-items:center;
+  border-radius:9px;background:#f1edff;color:var(--purple);
+}
+.activity strong{display:block;font-size:10px;margin:2px 0 4px}
+.activity p{font-size:9px;color:var(--muted);margin:0;line-height:1.5}
+.page-view{display:none}
+.page-view.active{display:block}
+.toolbar{
+  display:flex;align-items:center;gap:9px;
+  padding:14px 16px;flex-wrap:wrap;
+  border-bottom:1px solid var(--border);
+}
+.toolbar input,.toolbar select{
+  height:36px;border:1px solid var(--border);
+  border-radius:8px;padding:0 10px;
+  outline:none;background:#fff;font-size:10px;
+}
+.toolbar input{flex:1;min-width:145px}
+.toolbar select{min-width:115px}
+.table-wrap{width:100%;overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:580px}
+th,td{
+  padding:13px 14px;text-align:left;
+  border-bottom:1px solid #f0f0f5;
+  font-size:10px;white-space:nowrap;
+}
+th{background:#fafaff;color:#898ba0;font-size:9px}
+td{color:#4a4b63}
+td strong{color:var(--navy)}
+.status{
+  display:inline-block;padding:5px 8px;
+  border-radius:20px;font-size:8px;font-weight:800;
+}
+.status.active,.status.paid{color:#13865d;background:#e8f8f0}
+.status.due{color:#bd7a20;background:#fff3df}
+.status.overdue{color:#ce4760;background:#ffedf0}
+.status.inactive{color:#77798c;background:#efeff4}
+.empty{padding:28px;text-align:center;color:var(--muted);font-size:11px}
+.action-btn{
+  border:0;border-radius:7px;
+  padding:7px 9px;background:#f1edff;
+  color:var(--purple);font-size:9px;font-weight:800;
+}
+.primary-btn{
+  border:0;border-radius:9px;
+  padding:11px 14px;
+  background:linear-gradient(100deg,#6044d5,#9270f5);
+  color:white;font-size:10px;font-weight:800;
+}
+.notice{
+  padding:13px 15px;margin:15px 0;
+  border-radius:10px;background:#f1edff;
+  color:#58449c;font-size:10px;line-height:1.7;
+}
+.form-panel{max-width:650px;padding:20px}
+.field{margin-bottom:14px}
+.field label{
+  display:block;font-size:10px;font-weight:800;
+  margin-bottom:7px;color:#41425b;
+}
+.field input,.field select{
+  width:100%;height:42px;padding:0 11px;
+  border:1px solid var(--border);border-radius:8px;
+  outline:none;font-size:11px;background:white;
+}
+.field input:focus,.field select:focus{
+  border-color:var(--purple);
+  box-shadow:0 0 0 3px rgba(118,87,232,.09);
+}
+.button-row{display:flex;gap:9px;flex-wrap:wrap}
+.secondary-btn{
+  border:1px solid var(--border);
+  border-radius:9px;background:#fff;
+  padding:10px 14px;color:var(--muted);
+  font-size:10px;font-weight:800;
+}
+.permission-card{
+  display:flex;align-items:center;justify-content:space-between;
+  gap:10px;padding:12px 13px;
+  border:1px solid var(--border);border-radius:10px;
+  margin-bottom:10px;background:#fff;
+}
+.permission-card strong{display:block;font-size:11px}
+.permission-card small{display:block;font-size:9px;color:var(--muted);margin-top:4px}
+.permission-state{
+  font-size:9px;font-weight:800;
+  padding:6px 9px;border-radius:20px;
+}
+.permission-state.allowed{color:var(--green);background:#e8f8f0}
+.permission-state.denied{color:var(--red);background:#ffedf0}
+.locked{
+  padding:35px 18px;text-align:center;
+  background:#fff;border:1px solid var(--border);
+  border-radius:13px;
+}
+.locked-icon{font-size:32px;margin-bottom:12px}
+.locked h3{font-size:15px;margin:0 0 8px;color:var(--navy)}
+.locked p{font-size:11px;color:var(--muted);line-height:1.7;margin:0}
+.receipt{
+  max-width:420px;background:#fff;
+  border:1px solid var(--border);border-radius:13px;
+  padding:22px;
+}
+.receipt h3{text-align:center;font-size:17px;margin:0 0 5px}
+.receipt>p{text-align:center;color:var(--muted);font-size:10px}
+.receipt-line{
+  display:flex;justify-content:space-between;
+  gap:10px;padding:11px 0;
+  border-bottom:1px dashed var(--border);
+  font-size:10px;
+}
+.receipt-line strong{color:var(--navy)}
+.toast{
+  position:fixed;right:20px;bottom:20px;z-index:500;
+  background:#202044;color:white;padding:13px 16px;
+  border-radius:10px;font-size:11px;
+  display:none;max-width:calc(100% - 40px);
+}
+.toast.show{display:block}
+@media(max-width:1000px){
+  .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:820px){
+  .sidebar{transform:translateX(-100%)}
+  .sidebar.open{transform:translateX(0)}
+  .main{margin-left:0}
+  .menu-btn{display:block}
+  .topbar{padding:0 15px}
+  .content{padding:18px 15px 30px}
+  .columns{grid-template-columns:1fr}
+}
+@media(max-width:520px){
+  .topbar{height:65px}
+  .top-user .user-text{display:none}
+  .welcome{align-items:flex-start;flex-direction:column}
+  .welcome h1{font-size:18px}
+  .stats{gap:9px}
+  .stat{padding:12px}
+  .stat h3{font-size:19px}
+  .stat-icon{width:32px;height:32px}
+}
+</style>
+</head>
+
+<body>
+
+<aside class="sidebar" id="sidebar">
+  <div class="brand">
+    <div class="logo">K</div>
+    <span>KistiSheba</span>
+  </div>
+
+  <nav class="nav" id="navigation">
+    <div class="nav-label">WORKSPACE</div>
+    <button class="active" data-page="overview"><span class="nav-icon">▦</span> Dashboard</button>
+    <button data-page="sales" data-permission="sellProducts"><span class="nav-icon">🛒</span> Sales</button>
+    <button data-page="stock" data-permission="viewStock"><span class="nav-icon">▣</span> View Stock</button>
+    <button data-page="customers" data-permission="viewCustomers"><span class="nav-icon">♙</span> Customers</button>
+    <button data-page="payments" data-permission="collectInstallments"><span class="nav-icon">৳</span> Collect Payments</button>
+
+    <div class="nav-label">REPORTS & ACCOUNT</div>
+    <button data-page="reports" data-permission="viewReports"><span class="nav-icon">▤</span> Reports</button>
+    <button data-page="permissions"><span class="nav-icon">♧</span> My Permissions</button>
+    <button data-page="profile"><span class="nav-icon">⚙</span> My Profile</button>
+  </nav>
+
+  <div class="sidebar-bottom">
+    <div class="profile-mini">
+      <div class="avatar">ST</div>
+      <div>
+        <strong id="sidebarName">Staff Member</strong>
+        <small>Showroom Staff</small>
+      </div>
+    </div>
+  </div>
+</aside>
+
+<main class="main">
+  <header class="topbar">
+    <div class="top-left">
+      <button class="menu-btn" id="menuBtn">☰</button>
+      <div class="page-title">
+        <strong id="pageTitle">Staff Dashboard</strong>
+        <span>KistiSheba / <span id="breadcrumb">Dashboard</span></span>
+      </div>
+    </div>
+    <div class="top-right">
+      <button type="button" onclick="toast('Notifications will be connected to the backend.')">♧</button>
+      <div class="top-user">
+        <div class="avatar">ST</div>
+        <div class="user-text">
+          <strong id="topName">Staff Member</strong>
+          <small id="topUserId">Staff ID: Not loaded</small>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div class="content">
+
+    <!-- OVERVIEW -->
+    <section class="page-view active" id="page-overview">
+      <div class="welcome">
+        <div>
+          <h1>Welcome to Your Workspace 👋</h1>
+          <p>Work according to the permissions assigned by your showroom owner.</p>
+        </div>
+        <div class="staff-code">STAFF ACCOUNT</div>
+      </div>
+
+      <div class="section-heading">
+        <h2>My Work Summary</h2>
+        <span>Live data will appear after connection</span>
+      </div>
+
+      <div class="stats">
+        <div class="stat">
+          <div class="stat-top"><small>My Sales</small><div class="stat-icon purple">🛒</div></div>
+          <h3 id="mySales">0</h3>
+          <p>Sales recorded by you</p>
+        </div>
+        <div class="stat">
+          <div class="stat-top"><small>Payments Collected</small><div class="stat-icon green">৳</div></div>
+          <h3 id="myPayments">৳0</h3>
+          <p>Payments collected by you</p>
+        </div>
+        <div class="stat">
+          <div class="stat-top"><small>Assigned Permissions</small><div class="stat-icon blue">♧</div></div>
+          <h3 id="permissionCount">0</h3>
+          <p>Permissions granted by owner</p>
+        </div>
+      </div>
+
+      <div class="columns">
+        <div class="panel">
+          <div class="panel-head">
+            <h3>My Recent Activities</h3>
+          </div>
+          <div class="panel-body" id="activityList">
+            <div class="empty">No activity records available.</div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head"><h3>Available Actions</h3></div>
+          <div class="panel-body">
+            <div class="quick-grid">
+              <button class="quick" data-quick="sellProducts" onclick="openPage('sales')">
+                <span>🛒</span><strong>New Sale</strong><small>Create a sale</small>
+              </button>
+              <button class="quick" data-quick="viewStock" onclick="openPage('stock')">
+                <span>▣</span><strong>View Stock</strong><small>Check availability</small>
+              </button>
+              <button class="quick" data-quick="viewCustomers" onclick="openPage('customers')">
+                <span>♙</span><strong>Customers</strong><small>View customer records</small>
+              </button>
+              <button class="quick" data-quick="collectInstallments" onclick="openPage('payments')">
+                <span>৳</span><strong>Collect Payment</strong><small>Record installment</small>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="notice">
+        Your account is linked to one showroom only. You cannot access another showroom's customers,
+        sales, inventory or payment records.
+      </div>
+    </section>
+
+    <!-- SALES -->
+    <section class="page-view" id="page-sales" data-required-permission="sellProducts">
+      <div class="section-heading">
+        <h2>Sales</h2>
+        <button class="primary-btn" onclick="toast('Sale creation requires the backend API.')">+ New Sale</button>
+      </div>
+      <div class="notice">
+        You can create a sale only if your owner has granted Sell Products permission.
+        Stock deduction must be confirmed by the backend.
+      </div>
+      <div class="panel">
+        <div class="toolbar">
+          <input id="saleSearch" placeholder="Search sale or customer...">
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>SALE ID</th><th>CUSTOMER</th><th>PRODUCT</th><th>SALE PRICE</th><th>DATE</th><th>STATUS</th></tr></thead>
+            <tbody id="salesTable"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- STOCK -->
+    <section class="page-view" id="page-stock" data-required-permission="viewStock">
+      <div class="section-heading"><h2>Available Stock</h2><span>View-only access</span></div>
+      <div class="notice">
+        Staff can view stock but cannot add, edit, delete or manually adjust inventory.
+      </div>
+      <div class="panel">
+        <div class="toolbar">
+          <input id="stockSearch" placeholder="Search product or model...">
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>PRODUCT</th><th>MODEL</th><th>PRICE</th><th>AVAILABLE QUANTITY</th><th>STATUS</th></tr></thead>
+            <tbody id="stockTable"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- CUSTOMERS -->
+    <section class="page-view" id="page-customers" data-required-permission="viewCustomers">
+      <div class="section-heading"><h2>Customers</h2><span>Assigned showroom customers</span></div>
+      <div class="panel">
+        <div class="toolbar">
+          <input id="customerSearch" placeholder="Search customer name or phone...">
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>CUSTOMER ID</th><th>NAME</th><th>PHONE</th><th>EMAIL</th><th>OUTSTANDING</th></tr></thead>
+            <tbody id="customerTable"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- PAYMENTS -->
+    <section class="page-view" id="page-payments" data-required-permission="collectInstallments">
+      <div class="section-heading"><h2>Installment Payment Collection</h2><span>In-person payment entry</span></div>
+      <div class="notice">
+        Only record payments actually received. The backend must generate the receipt,
+        verify the sale and record the staff member, date and time.
+      </div>
+      <div class="panel form-panel">
+        <form id="paymentForm">
+          <div class="field">
+            <label>Customer ID or Sale ID</label>
+            <input id="paymentSaleId" required placeholder="Enter customer or sale ID">
+          </div>
+          <div class="field">
+            <label>Amount Received (BDT)</label>
+            <input id="paymentAmount" type="number" min="1" step="0.01" required placeholder="Enter amount received">
+          </div>
+          <div class="field">
+            <label>Payment Method</label>
+            <select id="paymentMethod" required>
+              <option value="">Select method</option>
+              <option value="cash">Cash</option>
+              <option value="bank">Bank Transfer</option>
+              <option value="mobile_wallet">Mobile Wallet</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Transaction Reference (if applicable)</label>
+            <input id="paymentReference" maxlength="100" placeholder="Enter transaction reference">
+          </div>
+          <div class="button-row">
+            <button class="primary-btn" type="submit">Validate Payment Entry</button>
+            <button class="secondary-btn" type="reset">Clear</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- REPORTS -->
+    <section class="page-view" id="page-reports" data-required-permission="viewReports">
+      <div class="section-heading"><h2>Reports</h2><span>Permission-controlled access</span></div>
+      <div class="locked">
+        <div class="locked-icon">▤</div>
+        <h3>Staff Reports</h3>
+        <p>Report data will be displayed here according to the access granted by your showroom owner.</p>
+      </div>
+    </section>
+
+    <!-- PERMISSIONS -->
+    <section class="page-view" id="page-permissions">
+      <div class="section-heading"><h2>My Permissions</h2><span>Read-only permission summary</span></div>
+      <div class="notice">
+        Only your Showroom Owner can change your permissions. Contact the owner if you need additional access.
+      </div>
+      <div id="permissionList"></div>
+    </section>
+
+    <!-- PROFILE -->
+    <section class="page-view" id="page-profile">
+      <div class="section-heading"><h2>My Staff Profile</h2></div>
+      <div class="panel form-panel">
+        <div class="field">
+          <label>Staff Name</label>
+          <input id="profileName" value="Not loaded" readonly>
+        </div>
+        <div class="field">
+          <label>Staff User ID</label>
+          <input id="profileId" value="Not loaded" readonly>
+        </div>
+        <div class="field">
+          <label>Showroom</label>
+          <input id="profileShowroom" value="Not loaded" readonly>
+        </div>
+        <div class="field">
+          <label>Account Role</label>
+          <input value="Staff" readonly>
+        </div>
+        <div class="notice">Profile information is supplied by the authenticated backend session.</div>
+        <button class="primary-btn" type="button" onclick="toast('Password change will be connected to the backend.')">Change Password</button>
+      </div>
+    </section>
+
+    <!-- ACCESS DENIED -->
+    <section class="page-view" id="page-denied">
+      <div class="locked">
+        <div class="locked-icon">🔒</div>
+        <h3>Permission Required</h3>
+        <p>Your Showroom Owner has not granted permission to access this section. Please contact your owner.</p>
+      </div>
+    </section>
+
+  </div>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+
+/*
+  FRONTEND DEMO ONLY
+
+  In production:
+  - Never trust permission values sent by browser storage.
+  - Load identity and permissions from authenticated backend APIs.
+  - Backend must enforce every permission on every protected endpoint.
+  - Tenant/showroom ID must come from authenticated server-side membership.
+  - Do not use this demo permission object as an authorization system.
+*/
+
+// Temporary display-only permissions.
+// All permissions are disabled by default.
+const staffProfile = {
+  name:"Staff Member",
+  userId:"Not loaded",
+  showroom:"Not loaded"
+};
+
+const permissions = {
+  sellProducts:false,
+  viewStock:false,
+  viewCustomers:false,
+  collectInstallments:false,
+  viewReports:false
+};
+
+const permissionInfo = {
+  sellProducts:{
+    label:"Sell Products",
+    description:"Create sales using available showroom stock."
+  },
+  viewStock:{
+    label:"View Stock",
+    description:"View available products and stock quantities."
+  },
+  viewCustomers:{
+    label:"View Customers",
+    description:"View customer information for this showroom."
+  },
+  collectInstallments:{
+    label:"Collect Installments",
+    description:"Record in-person installment payments."
+  },
+  viewReports:{
+    label:"View Reports",
+    description:"View reports allowed by the showroom owner."
+  }
+};
+
+const data={
+  sales:[],
+  stock:[],
+  customers:[],
+  payments:[],
+  activities:[]
+};
+
+const titles={
+  overview:"Staff Dashboard",
+  sales:"Sales",
+  stock:"Available Stock",
+  customers:"Customers",
+  payments:"Payment Collection",
+  reports:"Reports",
+  permissions:"My Permissions",
+  profile:"My Profile",
+  denied:"Access Restricted"
+};
+
+const $=id=>document.getElementById(id);
+
+function escapeHTML(value){
+  return String(value??"").replace(/[&<>"']/g,c=>({
+    "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+  })[c]);
+}
+
+function money(value){
+  return "৳"+Number(value||0).toLocaleString("en-BD");
+}
+
+function toast(text){
+  const box=$("toast");
+  box.textContent=text;
+  box.classList.add("show");
+  setTimeout(()=>box.classList.remove("show"),3000);
+}
+window.toast=toast;
+
+function hasPermission(key){
+  return permissions[key]===true;
+}
+
+function applyPermissions(){
+  document.querySelectorAll("[data-permission]").forEach(button=>{
+    button.hidden=!hasPermission(button.dataset.permission);
+  });
+
+  document.querySelectorAll("[data-quick]").forEach(button=>{
+    button.hidden=!hasPermission(button.dataset.quick);
+  });
+
+  const count=Object.values(permissions).filter(Boolean).length;
+  $("permissionCount").textContent=count;
+
+  const list=$("permissionList");
+  list.innerHTML=Object.entries(permissionInfo).map(([key,item])=>{
+    const allowed=hasPermission(key);
+    return `
+      <div class="permission-card">
+        <div>
+          <strong>${escapeHTML(item.label)}</strong>
+          <small>${escapeHTML(item.description)}</small>
+        </div>
+        <span class="permission-state ${allowed?"allowed":"denied"}">
+          ${allowed?"GRANTED":"NOT GRANTED"}
+        </span>
+      </div>`;
+  }).join("");
+}
+
+function openPage(page){
+  if(!titles[page])return;
+
+  const protectedPages={
+    sales:"sellProducts",
+    stock:"viewStock",
+    customers:"viewCustomers",
+    payments:"collectInstallments",
+    reports:"viewReports"
+  };
+
+  if(protectedPages[page]&&!hasPermission(protectedPages[page])){
+    page="denied";
+  }
+
+  document.querySelectorAll(".page-view").forEach(section=>{
+    section.classList.remove("active");
+  });
+
+  $("page-"+page).classList.add("active");
+
+  document.querySelectorAll("#navigation button[data-page]").forEach(button=>{
+    button.classList.toggle("active",button.dataset.page===page);
+  });
+
+  $("pageTitle").textContent=titles[page];
+  $("breadcrumb").textContent=titles[page];
+  $("sidebar").classList.remove("open");
+  window.scrollTo({top:0,behavior:"smooth"});
+}
+window.openPage=openPage;
+
+$("navigation").addEventListener("click",event=>{
+  const button=event.target.closest("button[data-page]");
+  if(button)openPage(button.dataset.page);
+});
+
+$("menuBtn").addEventListener("click",()=>{
+  $("sidebar").classList.toggle("open");
+});
+
+document.addEventListener("click",event=>{
+  if(window.innerWidth<=820 &&
+     !$("sidebar").contains(event.target) &&
+     !$("menuBtn").contains(event.target)){
+    $("sidebar").classList.remove("open");
+  }
+});
+
+function renderSales(){
+  const q=$("saleSearch").value.toLowerCase();
+  const list=data.sales.filter(item=>
+    [item.id,item.customer,item.product].join(" ").toLowerCase().includes(q)
+  );
+
+  $("salesTable").innerHTML=list.length?list.map(item=>`
+    <tr>
+      <td><strong>${escapeHTML(item.id)}</strong></td>
+      <td>${escapeHTML(item.customer)}</td>
+      <td>${escapeHTML(item.product)}</td>
+      <td>${money(item.price)}</td>
+      <td>${escapeHTML(item.date)}</td>
+      <td>${escapeHTML(item.status)}</td>
+    </tr>`).join("")
+    :'<tr><td colspan="6" class="empty">No sales records available.</td></tr>';
+}
+
+function renderStock(){
+  const q=$("stockSearch").value.toLowerCase();
+  const list=data.stock.filter(item=>
+    [item.name,item.model].join(" ").toLowerCase().includes(q)
+  );
+
+  $("stockTable").innerHTML=list.length?list.map(item=>`
+    <tr>
+      <td><strong>${escapeHTML(item.name)}</strong></td>
+      <td>${escapeHTML(item.model)}</td>
+      <td>${money(item.price)}</td>
+      <td>${Number(item.quantity)}</td>
+      <td>${Number(item.quantity)>0?"Available":"Out of Stock"}</td>
+    </tr>`).join("")
+    :'<tr><td colspan="5" class="empty">No stock records available.</td></tr>';
+}
+
+function renderCustomers(){
+  const q=$("customerSearch").value.toLowerCase();
+  const list=data.customers.filter(item=>
+    [item.id,item.name,item.phone,item.email].join(" ").toLowerCase().includes(q)
+  );
+
+  $("customerTable").innerHTML=list.length?list.map(item=>`
+    <tr>
+      <td><strong>${escapeHTML(item.id)}</strong></td>
+      <td>${escapeHTML(item.name)}</td>
+      <td>${escapeHTML(item.phone)}</td>
+      <td>${escapeHTML(item.email||"—")}</td>
+      <td>${money(item.outstanding)}</td>
+    </tr>`).join("")
+    :'<tr><td colspan="5" class="empty">No customer records available.</td></tr>';
+}
+
+function renderActivities(){
+  $("activityList").innerHTML=data.activities.length
+    ?data.activities.map(item=>`
+      <div class="activity">
+        <div class="activity-icon">${escapeHTML(item.icon||"•")}</div>
+        <div>
+          <strong>${escapeHTML(item.title)}</strong>
+          <p>${escapeHTML(item.description)}</p>
+        </div>
+      </div>`).join("")
+    :'<div class="empty">Your recorded activities will appear here.</div>';
+}
+
+function renderAll(){
+  $("sidebarName").textContent=staffProfile.name;
+  $("topName").textContent=staffProfile.name;
+  $("topUserId").textContent="Staff ID: "+staffProfile.userId;
+  $("profileName").value=staffProfile.name;
+  $("profileId").value=staffProfile.userId;
+  $("profileShowroom").value=staffProfile.showroom;
+
+  $("mySales").textContent=data.sales.length;
+  $("myPayments").textContent=money(
+    data.payments.reduce((sum,item)=>sum+Number(item.amount||0),0)
+  );
+
+  applyPermissions();
+  renderSales();
+  renderStock();
+  renderCustomers();
+  renderActivities();
+}
+renderAll();
+
+/* PAYMENT FORM: FRONTEND VALIDATION ONLY */
+$("paymentForm").addEventListener("submit",event=>{
+  event.preventDefault();
+
+  if(!hasPermission("collectInstallments")){
+    toast("You do not have payment collection permission.");
+    openPage("denied");
+    return;
+  }
+
+  const saleId=$("paymentSaleId").value.trim();
+  const amount=Number($("paymentAmount").value);
+  const method=$("paymentMethod").value;
+
+  if(!saleId||!Number.isFinite(amount)||amount<=0||!method){
+    toast("Please enter valid payment information.");
+    return;
+  }
+
+  toast("Payment details validated. No payment has been saved. Backend integration is required.");
+  $("paymentForm").reset();
+});
+
+/* SEARCH */
+[
+  ["saleSearch",renderSales],
+  ["stockSearch",renderStock],
+  ["customerSearch",renderCustomers]
+].forEach(([id,fn])=>{
+  $(id).addEventListener("input",fn);
+});
+</script>
+</body>
+</html>

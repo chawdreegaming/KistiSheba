@@ -2,16 +2,6 @@
 BEGIN;
 
 -- ==========================================
--- 1. CUSTOMER ACCOUNT VALIDATION
--- ==========================================
-
-CREATE OR REPLACE FUNCTION public.validate_installment_sale_customer()
-RETURNS TRIGGER
-LANGUAGE plpgsql
-
-BEGIN;
-
--- ==========================================
 -- 1. VALIDATE CUSTOMER ACCOUNT TYPE
 -- ==========================================
 
@@ -20,15 +10,15 @@ RETURNS TRIGGER
 LANGUAGE plpgsql
 AS $$
 DECLARE
-    customer_type TEXT;
+    v_account_type TEXT;
 BEGIN
     SELECT account_type
-    INTO customer_type
+    INTO v_account_type
     FROM public.users
     WHERE id = NEW.customer_user_id
       AND showroom_id = NEW.showroom_id;
 
-    IF customer_type IS DISTINCT FROM 'customer' THEN
+    IF v_account_type IS DISTINCT FROM 'customer' THEN
         RAISE EXCEPTION 'A valid customer account is required.';
     END IF;
 
@@ -47,7 +37,7 @@ EXECUTE FUNCTION public.validate_installment_sale_customer();
 
 
 -- ==========================================
--- 2. COMPOSITE FOREIGN KEYS
+-- 2. COMPOSITE UNIQUE CONSTRAINTS
 -- ==========================================
 
 ALTER TABLE public.installment_schedule
@@ -58,6 +48,11 @@ ALTER TABLE public.installment_payments
 ADD CONSTRAINT installment_payments_id_showroom_unique
 UNIQUE (id, showroom_id);
 
+
+-- ==========================================
+-- 3. PAYMENT SCHEDULE TENANT FOREIGN KEY
+-- ==========================================
+
 ALTER TABLE public.installment_payments
 DROP CONSTRAINT IF EXISTS installment_payments_schedule_fk;
 
@@ -66,6 +61,11 @@ ADD CONSTRAINT installment_payments_schedule_tenant_fk
 FOREIGN KEY (schedule_id, showroom_id)
 REFERENCES public.installment_schedule(id, showroom_id)
 ON DELETE RESTRICT;
+
+
+-- ==========================================
+-- 4. PAYMENT IDEMPOTENCY TENANT FOREIGN KEY
+-- ==========================================
 
 ALTER TABLE public.payment_idempotency
 DROP CONSTRAINT IF EXISTS payment_idempotency_payment_fk;
@@ -78,7 +78,7 @@ ON DELETE RESTRICT;
 
 
 -- ==========================================
--- 3. SALE INSERT POLICY
+-- 5. SALE INSERT POLICY
 -- ==========================================
 
 DROP POLICY IF EXISTS installment_sales_insert_policy
@@ -100,7 +100,8 @@ WITH CHECK (
                 FROM public.staff_permissions sp
                 WHERE sp.showroom_id = installment_sales.showroom_id
                   AND sp.staff_user_id = NULLIF(
-                      current_setting('app.current_user_id', TRUE), ''
+                      current_setting('app.current_user_id', TRUE),
+                      ''
                   )::uuid
                   AND sp.can_sell_products = TRUE
             )
@@ -110,7 +111,7 @@ WITH CHECK (
 
 
 -- ==========================================
--- 4. SALE ITEM INSERT POLICY
+-- 6. SALE ITEMS INSERT POLICY
 -- ==========================================
 
 DROP POLICY IF EXISTS installment_sale_items_insert_policy
@@ -138,7 +139,8 @@ WITH CHECK (
                 FROM public.staff_permissions sp
                 WHERE sp.showroom_id = installment_sale_items.showroom_id
                   AND sp.staff_user_id = NULLIF(
-                      current_setting('app.current_user_id', TRUE), ''
+                      current_setting('app.current_user_id', TRUE),
+                      ''
                   )::uuid
                   AND sp.can_sell_products = TRUE
             )
@@ -148,7 +150,7 @@ WITH CHECK (
 
 
 -- ==========================================
--- 5. INSTALLMENT SCHEDULE INSERT POLICY
+-- 7. INSTALLMENT SCHEDULE INSERT POLICY
 -- ==========================================
 
 DROP POLICY IF EXISTS installment_schedule_insert_policy
@@ -176,7 +178,8 @@ WITH CHECK (
                 FROM public.staff_permissions sp
                 WHERE sp.showroom_id = installment_schedule.showroom_id
                   AND sp.staff_user_id = NULLIF(
-                      current_setting('app.current_user_id', TRUE), ''
+                      current_setting('app.current_user_id', TRUE),
+                      ''
                   )::uuid
                   AND sp.can_sell_products = TRUE
             )
@@ -186,7 +189,7 @@ WITH CHECK (
 
 
 -- ==========================================
--- 6. PAYMENT INSERT POLICY
+-- 8. PAYMENT INSERT POLICY
 -- ==========================================
 
 DROP POLICY IF EXISTS installment_payments_insert_policy
@@ -208,7 +211,8 @@ WITH CHECK (
                 FROM public.staff_permissions sp
                 WHERE sp.showroom_id = installment_payments.showroom_id
                   AND sp.staff_user_id = NULLIF(
-                      current_setting('app.current_user_id', TRUE), ''
+                      current_setting('app.current_user_id', TRUE),
+                      ''
                   )::uuid
                   AND sp.can_collect_installments = TRUE
             )
@@ -218,7 +222,7 @@ WITH CHECK (
 
 
 -- ==========================================
--- 7. SALE HISTORY INSERT POLICY
+-- 9. SALE HISTORY INSERT POLICY
 -- ==========================================
 
 DROP POLICY IF EXISTS installment_sale_history_insert_policy
@@ -232,13 +236,14 @@ WITH CHECK (
     public.app_context_is_valid()
     AND showroom_id = public.app_current_showroom_id()
     AND actor_user_id = NULLIF(
-        current_setting('app.current_user_id', TRUE), ''
+        current_setting('app.current_user_id', TRUE),
+        ''
     )::uuid
 );
 
 
 -- ==========================================
--- 8. IDEMPOTENCY POLICY
+-- 10. IDEMPOTENCY TENANT POLICY
 -- ==========================================
 
 DROP POLICY IF EXISTS payment_idempotency_tenant_policy
@@ -256,5 +261,6 @@ WITH CHECK (
     public.app_context_is_valid()
     AND showroom_id = public.app_current_showroom_id()
 );
+
 
 COMMIT;

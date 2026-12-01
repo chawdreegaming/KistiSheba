@@ -1,0 +1,1084 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#10132f">
+<title>Owner Dashboard | KistiSheba</title>
+
+<style>
+:root{
+  --navy:#10132f;
+  --navy2:#1b1e49;
+  --purple:#7657e8;
+  --purple2:#9673f5;
+  --bg:#f5f6fc;
+  --white:#fff;
+  --text:#242541;
+  --muted:#85879b;
+  --border:#ececf3;
+  --green:#15976a;
+  --red:#df5369;
+  --orange:#e59a38;
+  --blue:#4389dc;
+  --sidebar:255px;
+}
+*{box-sizing:border-box}
+body{
+  margin:0;
+  font-family:Arial,Helvetica,sans-serif;
+  background:var(--bg);
+  color:var(--text);
+}
+button,input,select,textarea{font-family:inherit}
+button{cursor:pointer}
+.sidebar{
+  width:var(--sidebar);
+  position:fixed;
+  top:0;left:0;bottom:0;
+  z-index:100;
+  display:flex;
+  flex-direction:column;
+  background:linear-gradient(180deg,#10132f,#202354 75%,#342570);
+  color:#fff;
+  transition:transform .3s;
+}
+.brand{
+  height:76px;
+  display:flex;
+  align-items:center;
+  gap:11px;
+  padding:0 22px;
+  border-bottom:1px solid rgba(255,255,255,.09);
+  font-size:21px;font-weight:800;
+}
+.logo{
+  width:40px;height:40px;border-radius:12px;
+  display:grid;place-items:center;
+  background:linear-gradient(135deg,#b49aff,#6848dc);
+}
+.nav{
+  flex:1;overflow-y:auto;padding:12px 13px 20px;
+}
+.nav-label{
+  color:#9999c3;font-size:10px;font-weight:800;
+  letter-spacing:1.5px;margin:18px 9px 8px;
+}
+.nav button{
+  width:100%;height:44px;
+  display:flex;align-items:center;gap:12px;
+  padding:0 13px;margin:3px 0;
+  border:0;border-radius:10px;
+  background:transparent;color:#c5c5df;
+  text-align:left;font-size:12px;
+}
+.nav button:hover{background:rgba(255,255,255,.08);color:#fff}
+.nav button.active{
+  color:#fff;
+  background:linear-gradient(100deg,#694bd5,#8b68ef);
+  box-shadow:0 7px 17px rgba(0,0,0,.15);
+}
+.nav-icon{width:20px;text-align:center;font-size:16px}
+.nav-count{
+  margin-left:auto;min-width:20px;height:20px;
+  padding:0 5px;border-radius:20px;
+  display:grid;place-items:center;
+  background:#e45a78;color:#fff;font-size:9px;font-weight:800;
+}
+.sidebar-bottom{
+  padding:16px;border-top:1px solid rgba(255,255,255,.1);
+}
+.profile-mini{display:flex;align-items:center;gap:10px}
+.avatar{
+  width:38px;height:38px;border-radius:50%;
+  display:grid;place-items:center;
+  background:linear-gradient(135deg,#a68bff,#6147c6);
+  font-weight:800;color:#fff;
+}
+.profile-mini strong{display:block;font-size:12px}
+.profile-mini small{font-size:10px;color:#b9b7dc}
+
+.main{margin-left:var(--sidebar);min-height:100vh}
+.topbar{
+  height:75px;background:#fff;
+  border-bottom:1px solid var(--border);
+  display:flex;align-items:center;justify-content:space-between;
+  padding:0 28px;position:sticky;top:0;z-index:50;
+}
+.top-left,.top-right{display:flex;align-items:center;gap:15px}
+.menu-btn{display:none;border:0;background:none;font-size:22px;color:var(--navy)}
+.page-title strong{display:block;font-size:16px;color:var(--navy)}
+.page-title span{font-size:10px;color:var(--muted)}
+.top-right button{
+  width:38px;height:38px;border:0;border-radius:10px;
+  color:var(--purple);background:#f2efff;font-size:16px;
+}
+.top-user{display:flex;align-items:center;gap:9px}
+.top-user .avatar{width:35px;height:35px}
+.top-user strong{display:block;font-size:11px}
+.top-user small{font-size:9px;color:var(--muted)}
+.content{padding:25px 28px 40px}
+
+.welcome{
+  padding:23px 25px;border-radius:16px;
+  background:linear-gradient(110deg,#191b48,#493394 68%,#8060e5);
+  color:#fff;display:flex;justify-content:space-between;
+  align-items:center;gap:15px;overflow:hidden;position:relative;
+}
+.welcome h1{font-size:22px;margin:0 0 8px;position:relative;z-index:1}
+.welcome p{font-size:11px;color:#d9d3f4;margin:0;position:relative;z-index:1}
+.welcome-right{position:relative;z-index:1;text-align:right}
+.welcome-right span{display:block;font-size:10px;color:#d7cff8;margin-bottom:6px}
+.welcome-right strong{font-size:13px}
+.section-heading{
+  display:flex;align-items:center;justify-content:space-between;
+  gap:10px;margin:25px 0 14px;
+}
+.section-heading h2{font-size:14px;margin:0;color:var(--navy)}
+.section-heading span{font-size:10px;color:var(--muted)}
+.stats{
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;
+}
+.stat{
+  background:#fff;border:1px solid var(--border);
+  border-radius:13px;padding:17px;min-width:0;
+}
+.stat-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.stat small{font-size:10px;color:var(--muted)}
+.stat-icon{
+  width:37px;height:37px;border-radius:11px;
+  display:grid;place-items:center;font-size:17px;
+}
+.purple{background:#f0ebff;color:#7657e8}
+.blue{background:#eaf3ff;color:#4389dc}
+.green{background:#e8f8f0;color:#15976a}
+.orange{background:#fff3e5;color:#e59a38}
+.stat h3{font-size:23px;color:var(--navy);margin:14px 0 5px}
+.stat p{font-size:9px;color:var(--muted);margin:0}
+.stat p b{color:var(--green)}
+.columns{
+  display:grid;grid-template-columns:1.35fr 1fr;gap:16px;margin-top:19px;
+}
+.panel{
+  background:#fff;border:1px solid var(--border);
+  border-radius:13px;overflow:hidden;
+}
+.panel-head{
+  min-height:56px;padding:15px 17px;
+  display:flex;justify-content:space-between;align-items:center;
+  gap:10px;border-bottom:1px solid var(--border);
+}
+.panel-head h3{font-size:12px;margin:0;color:var(--navy)}
+.panel-head button{
+  border:0;border-radius:7px;padding:7px 10px;
+  background:#f1edff;color:var(--purple);
+  font-size:10px;font-weight:800;
+}
+.panel-body{padding:16px 18px}
+.activity{
+  display:flex;align-items:flex-start;gap:10px;
+  padding:11px 0;border-bottom:1px solid #f0f0f5;
+}
+.activity:last-child{border:0}
+.activity-icon{
+  width:32px;height:32px;flex-shrink:0;
+  display:grid;place-items:center;border-radius:9px;
+  background:#f1edff;color:var(--purple);
+}
+.activity strong{display:block;font-size:10px;margin:2px 0 5px}
+.activity p{font-size:9px;color:var(--muted);margin:0;line-height:1.5}
+.activity time{margin-left:auto;font-size:9px;color:#aaa;white-space:nowrap}
+.quick-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:9px}
+.quick{
+  padding:14px 11px;text-align:left;
+  background:#faf9ff;border:1px solid #efebff;
+  border-radius:10px;color:var(--text);
+}
+.quick:hover{border-color:var(--purple);transform:translateY(-1px)}
+.quick span{display:block;font-size:19px;margin-bottom:8px}
+.quick strong{display:block;font-size:10px}
+.quick small{display:block;font-size:9px;color:var(--muted);margin-top:4px}
+.due-row{
+  display:flex;justify-content:space-between;align-items:center;
+  gap:10px;padding:12px 0;border-bottom:1px solid #f0f0f5;
+}
+.due-row:last-child{border:0}
+.due-row strong{display:block;font-size:10px}
+.due-row small{font-size:9px;color:var(--muted)}
+.due-amount{font-size:11px;font-weight:800;color:var(--navy);text-align:right}
+.due-amount small{display:block;color:var(--orange);margin-top:4px}
+
+.page-view{display:none}
+.page-view.active{display:block}
+.toolbar{
+  display:flex;align-items:center;gap:9px;
+  padding:14px 16px;flex-wrap:wrap;
+  border-bottom:1px solid var(--border);
+}
+.toolbar input,.toolbar select{
+  height:36px;border:1px solid var(--border);
+  border-radius:8px;padding:0 10px;
+  outline:none;background:#fff;font-size:10px;color:var(--text);
+}
+.toolbar input{flex:1;min-width:150px}
+.toolbar select{min-width:115px}
+.table-wrap{width:100%;overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:650px}
+th,td{
+  text-align:left;padding:13px 15px;
+  border-bottom:1px solid #f0f0f5;
+  font-size:10px;white-space:nowrap;
+}
+th{background:#fafaff;color:#898ba0;font-size:9px}
+td{color:#4a4b63}
+td strong{color:var(--navy)}
+.status{
+  display:inline-block;padding:5px 8px;
+  border-radius:20px;font-size:8px;font-weight:800;
+}
+.status.active,.status.paid{color:#13865d;background:#e8f8f0}
+.status.pending,.status.due{color:#bd7a20;background:#fff3df}
+.status.overdue,.status.late{color:#ce4760;background:#ffedf0}
+.status.inactive{color:#77798c;background:#efeff4}
+.empty{padding:30px;text-align:center;color:var(--muted);font-size:11px}
+.action-btn{
+  border:0;border-radius:7px;padding:7px 9px;
+  background:#f1edff;color:var(--purple);
+  font-size:9px;font-weight:800;
+}
+.primary-btn{
+  border:0;border-radius:9px;padding:11px 14px;
+  color:#fff;background:linear-gradient(100deg,#6044d5,#9270f5);
+  font-size:10px;font-weight:800;
+}
+.notice{
+  margin:18px 0;padding:13px 15px;
+  background:#f1edff;border-radius:10px;
+  color:#58449c;font-size:10px;line-height:1.7;
+}
+.form-panel{max-width:700px;padding:20px}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.field{margin-bottom:13px}
+.field.full{grid-column:1/-1}
+.field label{
+  display:block;font-size:10px;font-weight:800;
+  margin-bottom:7px;color:#41425b;
+}
+.field input,.field select,.field textarea{
+  width:100%;min-height:42px;padding:10px 11px;
+  border:1px solid var(--border);border-radius:8px;
+  outline:none;font-size:11px;color:var(--text);
+  background:#fff;
+}
+.field textarea{min-height:75px;resize:vertical}
+.field input:focus,.field select:focus,.field textarea:focus{
+  border-color:var(--purple);
+  box-shadow:0 0 0 3px rgba(118,87,232,.09);
+}
+.button-row{display:flex;gap:9px;flex-wrap:wrap;margin-top:8px}
+.secondary-btn{
+  border:1px solid var(--border);border-radius:9px;
+  background:#fff;color:var(--muted);
+  padding:10px 14px;font-size:10px;font-weight:800;
+}
+.balance-card{
+  padding:22px;border-radius:14px;color:#fff;
+  background:linear-gradient(115deg,#191b48,#6545c6);
+  max-width:360px;margin-bottom:18px;
+}
+.balance-card small{font-size:10px;color:#d5cff2}
+.balance-card h2{font-size:27px;margin:12px 0 5px}
+.balance-card p{font-size:9px;color:#d5cff2;margin:0}
+.modal-backdrop{
+  position:fixed;inset:0;z-index:300;
+  background:rgba(12,13,36,.58);
+  display:none;align-items:center;justify-content:center;padding:15px;
+}
+.modal-backdrop.show{display:flex}
+.modal{
+  width:100%;max-width:440px;background:#fff;
+  border-radius:16px;padding:23px;
+}
+.modal h3{font-size:15px;margin:0 0 18px;color:var(--navy)}
+.modal .field{margin-bottom:12px}
+.modal-actions{display:flex;gap:9px;margin-top:17px}
+.modal-actions button{flex:1}
+.toast{
+  position:fixed;bottom:20px;right:20px;z-index:500;
+  max-width:calc(100% - 40px);
+  background:#202044;color:#fff;padding:13px 16px;
+  border-radius:10px;font-size:11px;display:none;
+  box-shadow:0 8px 25px rgba(0,0,0,.2);
+}
+.toast.show{display:block}
+
+@media(max-width:1100px){
+  .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:850px){
+  .sidebar{transform:translateX(-100%)}
+  .sidebar.open{transform:translateX(0)}
+  .main{margin-left:0}
+  .menu-btn{display:block}
+  .topbar{padding:0 16px}
+  .content{padding:19px 16px 32px}
+  .columns{grid-template-columns:1fr}
+}
+@media(max-width:520px){
+  .topbar{height:66px}
+  .top-user .user-text{display:none}
+  .welcome{align-items:flex-start;flex-direction:column;padding:20px}
+  .welcome h1{font-size:19px}
+  .stats{gap:9px}
+  .stat{padding:13px}
+  .stat h3{font-size:20px}
+  .stat-icon{width:33px;height:33px;font-size:15px}
+  .form-grid{grid-template-columns:1fr}
+  .field.full{grid-column:auto}
+}
+</style>
+</head>
+
+<body>
+
+<aside class="sidebar" id="sidebar">
+  <div class="brand">
+    <div class="logo">K</div>
+    <span>KistiSheba</span>
+  </div>
+
+  <nav class="nav" id="navigation">
+    <div class="nav-label">SHOWROOM</div>
+    <button class="active" data-page="overview"><span class="nav-icon">▦</span> Dashboard</button>
+    <button data-page="sales"><span class="nav-icon">🛒</span> Sales</button>
+    <button data-page="installments"><span class="nav-icon">◷</span> Installments</button>
+    <button data-page="payments"><span class="nav-icon">৳</span> Payments</button>
+    <button data-page="customers"><span class="nav-icon">♙</span> Customers</button>
+
+    <div class="nav-label">INVENTORY</div>
+    <button data-page="stock"><span class="nav-icon">▣</span> Stock & Products</button>
+    <button data-page="movements"><span class="nav-icon">⇄</span> Stock Movements</button>
+
+    <div class="nav-label">TEAM & REPORTS</div>
+    <button data-page="staff"><span class="nav-icon">♧</span> Staff Management</button>
+    <button data-page="reports"><span class="nav-icon">▤</span> Reports</button>
+    <button data-page="audit"><span class="nav-icon">☷</span> Staff Activity Logs</button>
+
+    <div class="nav-label">ACCOUNT</div>
+    <button data-page="subscription"><span class="nav-icon">◇</span> My Subscription</button>
+    <button data-page="settings"><span class="nav-icon">⚙</span> Showroom Settings</button>
+  </nav>
+
+  <div class="sidebar-bottom">
+    <div class="profile-mini">
+      <div class="avatar">SO</div>
+      <div>
+        <strong>Showroom Owner</strong>
+        <small>Owner Account</small>
+      </div>
+    </div>
+  </div>
+</aside>
+
+<main class="main">
+  <header class="topbar">
+    <div class="top-left">
+      <button class="menu-btn" id="menuBtn">☰</button>
+      <div class="page-title">
+        <strong id="pageTitle">Dashboard Overview</strong>
+        <span>KistiSheba / <span id="breadcrumb">Dashboard</span></span>
+      </div>
+    </div>
+    <div class="top-right">
+      <button type="button" title="Notifications" onclick="showToast('Notifications will be connected to the backend.')">♧</button>
+      <div class="top-user">
+        <div class="avatar">SO</div>
+        <div class="user-text">
+          <strong>Showroom Owner</strong>
+          <small>Owner Account</small>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div class="content">
+
+    <!-- DASHBOARD -->
+    <section class="page-view active" id="page-overview">
+      <div class="welcome">
+        <div>
+          <h1>Welcome Back, Owner 👋</h1>
+          <p>Here is your showroom business overview.</p>
+        </div>
+        <div class="welcome-right">
+          <span>SHOWROOM ACCOUNT</span>
+          <strong>Owner Dashboard</strong>
+        </div>
+      </div>
+
+      <div class="section-heading">
+        <h2>Business Overview</h2>
+        <span>Demo figures</span>
+      </div>
+
+      <div class="stats">
+        <div class="stat">
+          <div class="stat-top"><small>Total Sales</small><div class="stat-icon purple">৳</div></div>
+          <h3 id="totalSales">৳0</h3>
+          <p>Recorded sales</p>
+        </div>
+        <div class="stat">
+          <div class="stat-top"><small>Collected Payments</small><div class="stat-icon green">✓</div></div>
+          <h3 id="totalCollected">৳0</h3>
+          <p>Payments recorded</p>
+        </div>
+        <div class="stat">
+          <div class="stat-top"><small>Outstanding</small><div class="stat-icon orange">◷</div></div>
+          <h3 id="totalOutstanding">৳0</h3>
+          <p>Remaining installment balance</p>
+        </div>
+        <div class="stat">
+          <div class="stat-top"><small>Total Customers</small><div class="stat-icon blue">♙</div></div>
+          <h3 id="totalCustomers">0</h3>
+          <p>Showroom customers</p>
+        </div>
+      </div>
+
+      <div class="columns">
+        <div class="panel">
+          <div class="panel-head">
+            <h3>Recent Sales</h3>
+            <button onclick="openPage('sales')">View All</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>SALE ID</th><th>CUSTOMER</th><th>PRODUCT</th><th>PRICE</th><th>STATUS</th></tr>
+              </thead>
+              <tbody id="recentSalesTable"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div>
+          <div class="panel">
+            <div class="panel-head">
+              <h3>Upcoming Installments</h3>
+              <button onclick="openPage('installments')">View All</button>
+            </div>
+            <div class="panel-body" id="upcomingList">
+              <div class="empty">No upcoming installment records.</div>
+            </div>
+          </div>
+
+          <div class="panel" style="margin-top:16px">
+            <div class="panel-head"><h3>Quick Actions</h3></div>
+            <div class="panel-body">
+              <div class="quick-grid">
+                <button class="quick" onclick="openPage('sales')"><span>🛒</span><strong>New Sale</strong><small>Create installment sale</small></button>
+                <button class="quick" onclick="openPage('customers')"><span>♙</span><strong>Customers</strong><small>View customer records</small></button>
+                <button class="quick" onclick="openPage('stock')"><span>▣</span><strong>Manage Stock</strong><small>View products and stock</small></button>
+                <button class="quick" onclick="openPage('staff')"><span>♧</span><strong>Add Staff</strong><small>Create staff account</small></button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SALES -->
+    <section class="page-view" id="page-sales">
+      <div class="section-heading">
+        <h2>Sales Management</h2>
+        <button class="primary-btn" onclick="showToast('New sale submission will be enabled after backend integration.')">+ New Sale</button>
+      </div>
+      <div class="panel">
+        <div class="toolbar">
+          <input id="saleSearch" placeholder="Search sale ID or customer...">
+          <select id="saleFilter"><option value="all">All Status</option><option value="active">Active</option><option value="completed">Completed</option></select>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>SALE ID</th><th>CUSTOMER</th><th>PRODUCT</th><th>SALE PRICE</th><th>DOWN PAYMENT</th><th>OUTSTANDING</th><th>STATUS</th></tr></thead>
+            <tbody id="salesTable"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- INSTALLMENTS -->
+    <section class="page-view" id="page-installments">
+      <div class="section-heading">
+        <h2>Installment Schedule</h2>
+        <span>Due dates and payment tracking</span>
+      </div>
+      <div class="panel">
+        <div class="toolbar">
+          <input id="installmentSearch" placeholder="Search customer or sale ID...">
+          <select id="installmentFilter">
+            <option value="all">All Status</option>
+            <option value="due">Due</option>
+            <option value="overdue">Overdue</option>
+            <option value="paid">Paid</option>
+          </select>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>CUSTOMER</th><th>SALE ID</th><th>INSTALLMENT</th><th>DUE DATE</th><th>AMOUNT</th><th>STATUS</th></tr></thead>
+            <tbody id="installmentTable"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- PAYMENTS -->
+    <section class="page-view" id="page-payments">
+      <div class="section-heading">
+        <h2>Payment Collection</h2>
+        <span>Payment history and receipts</span>
+      </div>
+      <div class="panel">
+        <div class="toolbar">
+          <input id="paymentSearch" placeholder="Search receipt or customer...">
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>RECEIPT</th><th>CUSTOMER</th><th>SALE ID</th><th>AMOUNT</th><th>METHOD</th><th>COLLECTED BY</th><th>DATE</th></tr></thead>
+            <tbody id="paymentTable"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- CUSTOMERS -->
+    <section class="page-view" id="page-customers">
+      <div class="section-heading">
+        <h2>Customer Management</h2>
+        <span>Customers belonging to this showroom</span>
+      </div>
+      <div class="panel">
+        <div class="toolbar">
+          <input id="customerSearch" placeholder="Search name, phone or customer ID...">
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>CUSTOMER ID</th><th>NAME</th><th>PHONE</th><th>EMAIL</th><th>TOTAL PURCHASES</th><th>OUTSTANDING</th><th>STATUS</th></tr></thead>
+            <tbody id="customerTable"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- STOCK -->
+    <section class="page-view" id="page-stock">
+      <div class="section-heading">
+        <h2>Stock & Products</h2>
+        <button class="primary-btn" onclick="openModal('product')">+ Add Product</button>
+      </div>
+      <div class="notice">Stock is for internal showroom management only. Stock should be deducted by the backend after a confirmed sale. Staff cannot manually adjust stock.</div>
+      <div class="panel">
+        <div class="toolbar">
+          <input id="stockSearch" placeholder="Search product or model...">
+          <select id="stockFilter"><option value="all">All Stock</option><option value="available">Available</option><option value="low">Low Stock</option><option value="out">Out of Stock</option></select>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>PRODUCT ID</th><th>PRODUCT</th><th>MODEL</th><th>UNIT PRICE</th><th>QUANTITY</th><th>STATUS</th></tr></thead>
+            <tbody id="stockTable"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- MOVEMENTS -->
+    <section class="page-view" id="page-movements">
+      <div class="section-heading"><h2>Stock Movements</h2><span>Inventory adjustment history</span></div>
+      <div class="notice">Every stock adjustment must include a reason and be recorded in the audit log.</div>
+      <div class="panel">
+        <div class="toolbar"><input id="movementSearch" placeholder="Search product or reference..."></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>DATE</th><th>PRODUCT</th><th>TYPE</th><th>QUANTITY</th><th>REFERENCE</th><th>ACTOR</th><th>REASON</th></tr></thead>
+            <tbody id="movementTable"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- STAFF -->
+    <section class="page-view" id="page-staff">
+      <div class="section-heading">
+        <h2>Staff Management</h2>
+        <button class="primary-btn" onclick="openModal('staff')">+ Add Staff</button>
+      </div>
+      <div class="notice">Each staff account belongs to this showroom only. Set permissions carefully. Staff actions should be recorded in the audit log.</div>
+      <div class="panel">
+        <div class="toolbar"><input id="staffSearch" placeholder="Search staff name or User ID..."></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>STAFF USER ID</th><th>NAME</th><th>PHONE</th><th>VIEW STOCK</th><th>SELL PRODUCTS</th><th>COLLECT PAYMENTS</th><th>STATUS</th><th>ACTION</th></tr></thead>
+            <tbody id="staffTable"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- REPORTS -->
+    <section class="page-view" id="page-reports">
+      <div class="section-heading"><h2>Business Reports</h2><span>Summary of showroom activity</span></div>
+      <div class="stats">
+        <div class="stat"><small>Total Sales</small><h3 id="reportSales">৳0</h3></div>
+        <div class="stat"><small>Total Collected</small><h3 id="reportCollected">৳0</h3></div>
+        <div class="stat"><small>Outstanding</small><h3 id="reportOutstanding">৳0</h3></div>
+        <div class="stat"><small>Customers</small><h3 id="reportCustomers">0</h3></div>
+      </div>
+      <div class="notice">Reports will use real database records and date filters after backend integration. No sample financial figures are included.</div>
+    </section>
+
+    <!-- AUDIT -->
+    <section class="page-view" id="page-audit">
+      <div class="section-heading"><h2>Staff Activity Logs</h2><span>Owner review of staff actions</span></div>
+      <div class="panel">
+        <div class="toolbar"><input id="auditSearch" placeholder="Search staff or activity..."></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>DATE & TIME</th><th>STAFF</th><th>ACTION</th><th>RECORD</th><th>DETAILS</th></tr></thead>
+            <tbody id="auditTable"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- SUBSCRIPTION -->
+    <section class="page-view" id="page-subscription">
+      <div class="section-heading"><h2>My Subscription</h2><span>Showroom subscription information</span></div>
+      <div class="balance-card">
+        <small>Current Subscription</small>
+        <h2>Not Connected</h2>
+        <p>Your subscription details will appear here after backend integration.</p>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h3>Subscription Information</h3></div>
+        <div class="panel-body">
+          <div class="due-row"><strong>Plan</strong><span class="due-amount">Not loaded</span></div>
+          <div class="due-row"><strong>Start Date</strong><span class="due-amount">Not loaded</span></div>
+          <div class="due-row"><strong>Expiry Date</strong><span class="due-amount">Not loaded</span></div>
+          <div class="due-row"><strong>Status</strong><span class="due-amount">Not connected</span></div>
+          <div class="button-row"><button class="primary-btn" onclick="showToast('Renewal and payment will be connected to the backend.')">Renew Subscription</button></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section class="page-view" id="page-settings">
+      <div class="section-heading"><h2>Showroom Settings</h2><span>Business profile</span></div>
+      <div class="panel form-panel">
+        <form id="settingsForm">
+          <div class="form-grid">
+            <div class="field">
+              <label>Showroom Name</label>
+              <input value="Not connected" readonly>
+            </div>
+            <div class="field">
+              <label>Owner Name</label>
+              <input value="Not connected" readonly>
+            </div>
+            <div class="field">
+              <label>Phone Number</label>
+              <input value="Not connected" readonly>
+            </div>
+            <div class="field">
+              <label>Email Address</label>
+              <input value="Not connected" readonly>
+            </div>
+            <div class="field full">
+              <label>Showroom Address</label>
+              <textarea readonly>Showroom information will load from the backend.</textarea>
+            </div>
+          </div>
+          <button class="primary-btn" type="button" onclick="showToast('Profile editing will be enabled after backend integration.')">Edit Showroom Profile</button>
+        </form>
+      </div>
+    </section>
+
+  </div>
+</main>
+
+<!-- MODAL -->
+<div class="modal-backdrop" id="modalBackdrop">
+  <div class="modal">
+    <h3 id="modalTitle">Add New</h3>
+    <div id="modalContent"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+
+/*
+  KistiSheba Owner Dashboard - Frontend UI
+
+  This page does not connect to the production database.
+  Demo arrays are intentionally empty.
+  All permissions, stock changes, sales and payments must
+  be validated and saved by the backend.
+*/
+
+const data={
+  sales:[],
+  installments:[],
+  payments:[],
+  customers:[],
+  stock:[],
+  movements:[],
+  staff:[],
+  audit:[]
+};
+
+const titles={
+  overview:"Dashboard Overview",
+  sales:"Sales Management",
+  installments:"Installment Schedule",
+  payments:"Payment Collection",
+  customers:"Customer Management",
+  stock:"Stock & Products",
+  movements:"Stock Movements",
+  staff:"Staff Management",
+  reports:"Business Reports",
+  audit:"Staff Activity Logs",
+  subscription:"My Subscription",
+  settings:"Showroom Settings"
+};
+
+const $=id=>document.getElementById(id);
+
+function escapeHTML(value){
+  return String(value??"").replace(/[&<>"']/g,c=>({
+    "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+  })[c]);
+}
+
+function money(value){
+  return "৳"+Number(value||0).toLocaleString("en-BD");
+}
+
+function toast(text){
+  const box=$("toast");
+  box.textContent=text;
+  box.classList.add("show");
+  setTimeout(()=>box.classList.remove("show"),3000);
+}
+window.showToast=toast;
+
+function openPage(page){
+  if(!titles[page])return;
+
+  document.querySelectorAll(".page-view").forEach(el=>el.classList.remove("active"));
+  $("page-"+page).classList.add("active");
+
+  document.querySelectorAll("#navigation button[data-page]").forEach(btn=>{
+    btn.classList.toggle("active",btn.dataset.page===page);
+  });
+
+  $("pageTitle").textContent=titles[page];
+  $("breadcrumb").textContent=titles[page];
+  $("sidebar").classList.remove("open");
+  window.scrollTo({top:0,behavior:"smooth"});
+}
+window.openPage=openPage;
+
+$("navigation").addEventListener("click",event=>{
+  const btn=event.target.closest("button[data-page]");
+  if(btn)openPage(btn.dataset.page);
+});
+
+$("menuBtn").addEventListener("click",()=>{
+  $("sidebar").classList.toggle("open");
+});
+
+document.addEventListener("click",event=>{
+  if(window.innerWidth<=850 &&
+     !$("sidebar").contains(event.target) &&
+     !$("menuBtn").contains(event.target)){
+    $("sidebar").classList.remove("open");
+  }
+});
+
+function badge(status){
+  const allowed=["active","inactive","paid","due","overdue","late"];
+  const safe=allowed.includes(status)?status:"due";
+  return `<span class="status ${safe}">${safe.toUpperCase()}</span>`;
+}
+
+function renderOverview(){
+  const sales=data.sales.reduce((sum,x)=>sum+Number(x.price||0),0);
+  const collected=data.payments.reduce((sum,x)=>sum+Number(x.amount||0),0);
+  const outstanding=data.sales.reduce((sum,x)=>sum+Number(x.outstanding||0),0);
+
+  $("totalSales").textContent=money(sales);
+  $("totalCollected").textContent=money(collected);
+  $("totalOutstanding").textContent=money(outstanding);
+  $("totalCustomers").textContent=data.customers.length;
+
+  $("reportSales").textContent=money(sales);
+  $("reportCollected").textContent=money(collected);
+  $("reportOutstanding").textContent=money(outstanding);
+  $("reportCustomers").textContent=data.customers.length;
+
+  $("recentSalesTable").innerHTML=data.sales.length
+    ?data.sales.slice(0,5).map(x=>`
+      <tr>
+        <td><strong>${escapeHTML(x.id)}</strong></td>
+        <td>${escapeHTML(x.customer)}</td>
+        <td>${escapeHTML(x.product)}</td>
+        <td>${money(x.price)}</td>
+        <td>${badge(x.status)}</td>
+      </tr>`).join("")
+    :'<tr><td colspan="5" class="empty">No sales records available.</td></tr>';
+
+  const upcoming=data.installments.filter(x=>x.status==="due"||x.status==="overdue");
+  $("upcomingList").innerHTML=upcoming.length
+    ?upcoming.slice(0,5).map(x=>`
+      <div class="due-row">
+        <div><strong>${escapeHTML(x.customer)}</strong><small>${escapeHTML(x.dueDate)}</small></div>
+        <div class="due-amount">${money(x.amount)}<small>${escapeHTML(x.status)}</small></div>
+      </div>`).join("")
+    :'<div class="empty">No upcoming installment records.</div>';
+}
+
+function renderSales(){
+  const q=$("saleSearch").value.toLowerCase();
+  const f=$("saleFilter").value;
+  const list=data.sales.filter(x=>
+    [x.id,x.customer,x.product].join(" ").toLowerCase().includes(q)&&
+    (f==="all"||x.status===f)
+  );
+  $("salesTable").innerHTML=list.length?list.map(x=>`
+    <tr>
+      <td><strong>${escapeHTML(x.id)}</strong></td>
+      <td>${escapeHTML(x.customer)}</td>
+      <td>${escapeHTML(x.product)}</td>
+      <td>${money(x.price)}</td>
+      <td>${money(x.downPayment)}</td>
+      <td>${money(x.outstanding)}</td>
+      <td>${badge(x.status)}</td>
+    </tr>`).join(""):'<tr><td colspan="7" class="empty">No sales records available.</td></tr>';
+}
+
+function renderInstallments(){
+  const q=$("installmentSearch").value.toLowerCase();
+  const f=$("installmentFilter").value;
+  const list=data.installments.filter(x=>
+    [x.customer,x.saleId].join(" ").toLowerCase().includes(q)&&
+    (f==="all"||x.status===f)
+  );
+  $("installmentTable").innerHTML=list.length?list.map(x=>`
+    <tr>
+      <td><strong>${escapeHTML(x.customer)}</strong></td>
+      <td>${escapeHTML(x.saleId)}</td>
+      <td>${escapeHTML(x.number)}</td>
+      <td>${escapeHTML(x.dueDate)}</td>
+      <td>${money(x.amount)}</td>
+      <td>${badge(x.status)}</td>
+    </tr>`).join(""):'<tr><td colspan="6" class="empty">No installment records available.</td></tr>';
+}
+
+function renderPayments(){
+  const q=$("paymentSearch").value.toLowerCase();
+  const list=data.payments.filter(x=>
+    [x.receipt,x.customer,x.saleId,x.method].join(" ").toLowerCase().includes(q)
+  );
+  $("paymentTable").innerHTML=list.length?list.map(x=>`
+    <tr>
+      <td><strong>${escapeHTML(x.receipt)}</strong></td>
+      <td>${escapeHTML(x.customer)}</td>
+      <td>${escapeHTML(x.saleId)}</td>
+      <td>${money(x.amount)}</td>
+      <td>${escapeHTML(x.method)}</td>
+      <td>${escapeHTML(x.collectedBy)}</td>
+      <td>${escapeHTML(x.date)}</td>
+    </tr>`).join(""):'<tr><td colspan="7" class="empty">No payment records available.</td></tr>';
+}
+
+function renderCustomers(){
+  const q=$("customerSearch").value.toLowerCase();
+  const list=data.customers.filter(x=>
+    [x.id,x.name,x.phone,x.email].join(" ").toLowerCase().includes(q)
+  );
+  $("customerTable").innerHTML=list.length?list.map(x=>`
+    <tr>
+      <td><strong>${escapeHTML(x.id)}</strong></td>
+      <td>${escapeHTML(x.name)}</td>
+      <td>${escapeHTML(x.phone)}</td>
+      <td>${escapeHTML(x.email||"—")}</td>
+      <td>${Number(x.purchases||0)}</td>
+      <td>${money(x.outstanding)}</td>
+      <td>${badge(x.status)}</td>
+    </tr>`).join(""):'<tr><td colspan="7" class="empty">No customer records available.</td></tr>';
+}
+
+function renderStock(){
+  const q=$("stockSearch").value.toLowerCase();
+  const f=$("stockFilter").value;
+  const list=data.stock.filter(x=>{
+    const status=x.quantity<=0?"out":x.quantity<=5?"low":"available";
+    return [x.id,x.name,x.model].join(" ").toLowerCase().includes(q)&&
+      (f==="all"||f===status);
+  });
+  $("stockTable").innerHTML=list.length?list.map(x=>{
+    const status=x.quantity<=0?"out":x.quantity<=5?"low":"available";
+    const label=status==="out"?"OUT OF STOCK":status==="low"?"LOW STOCK":"AVAILABLE";
+    return `<tr>
+      <td><strong>${escapeHTML(x.id)}</strong></td>
+      <td>${escapeHTML(x.name)}</td>
+      <td>${escapeHTML(x.model)}</td>
+      <td>${money(x.price)}</td>
+      <td>${Number(x.quantity)}</td>
+      <td><span class="status ${status==="available"?"active":status==="low"?"due":"overdue"}">${label}</span></td>
+    </tr>`;
+  }).join(""):'<tr><td colspan="6" class="empty">No product records available.</td></tr>';
+}
+
+function renderMovements(){
+  const q=$("movementSearch").value.toLowerCase();
+  const list=data.movements.filter(x=>
+    [x.product,x.reference,x.reason,x.actor].join(" ").toLowerCase().includes(q)
+  );
+  $("movementTable").innerHTML=list.length?list.map(x=>`
+    <tr>
+      <td>${escapeHTML(x.date)}</td>
+      <td>${escapeHTML(x.product)}</td>
+      <td>${escapeHTML(x.type)}</td>
+      <td>${Number(x.quantity)}</td>
+      <td>${escapeHTML(x.reference)}</td>
+      <td>${escapeHTML(x.actor)}</td>
+      <td>${escapeHTML(x.reason)}</td>
+    </tr>`).join(""):'<tr><td colspan="7" class="empty">No stock movement records available.</td></tr>';
+}
+
+function renderStaff(){
+  const q=$("staffSearch").value.toLowerCase();
+  const list=data.staff.filter(x=>
+    [x.id,x.name,x.phone].join(" ").toLowerCase().includes(q)
+  );
+  $("staffTable").innerHTML=list.length?list.map(x=>`
+    <tr>
+      <td><strong>${escapeHTML(x.id)}</strong></td>
+      <td>${escapeHTML(x.name)}</td>
+      <td>${escapeHTML(x.phone)}</td>
+      <td>${x.viewStock?"Yes":"No"}</td>
+      <td>${x.sellProducts?"Yes":"No"}</td>
+      <td>${x.collectPayments?"Yes":"No"}</td>
+      <td>${badge(x.status)}</td>
+      <td><button class="action-btn" onclick="toast('Staff permission editing will be connected to the backend.')">Permissions</button></td>
+    </tr>`).join(""):'<tr><td colspan="8" class="empty">No staff records available.</td></tr>';
+}
+
+function renderAudit(){
+  const q=$("auditSearch").value.toLowerCase();
+  const list=data.audit.filter(x=>
+    [x.staff,x.action,x.record,x.details].join(" ").toLowerCase().includes(q)
+  );
+  $("auditTable").innerHTML=list.length?list.map(x=>`
+    <tr>
+      <td>${escapeHTML(x.date)}</td>
+      <td>${escapeHTML(x.staff)}</td>
+      <td>${escapeHTML(x.action)}</td>
+      <td>${escapeHTML(x.record)}</td>
+      <td>${escapeHTML(x.details)}</td>
+    </tr>`).join(""):'<tr><td colspan="5" class="empty">No staff activity records available.</td></tr>';
+}
+
+/* DEMO MODALS */
+function openModal(type){
+  const backdrop=$("modalBackdrop");
+  const content=$("modalContent");
+
+  if(type==="product"){
+    $("modalTitle").textContent="Add Product";
+    content.innerHTML=`
+      <form id="demoForm">
+        <div class="field"><label>Product Name</label><input name="name" required maxlength="120"></div>
+        <div class="field"><label>Model</label><input name="model" required maxlength="100"></div>
+        <div class="field"><label>Unit Price (BDT)</label><input name="price" type="number" min="0" required></div>
+        <div class="field"><label>Opening Quantity</label><input name="quantity" type="number" min="0" required></div>
+        <div class="modal-actions">
+          <button type="button" class="secondary-btn" onclick="closeModal()">Cancel</button>
+          <button class="primary-btn" type="submit">Validate Product</button>
+        </div>
+      </form>`;
+  }else{
+    $("modalTitle").textContent="Add Staff Member";
+    content.innerHTML=`
+      <form id="demoForm">
+        <div class="field"><label>Staff Full Name</label><input name="name" required maxlength="100"></div>
+        <div class="field"><label>Phone Number</label><input name="phone" required maxlength="20"></div>
+        <div class="field"><label>Email Address</label><input name="email" type="email" maxlength="254"></div>
+        <div class="field"><label>Permissions</label>
+          <label><input type="checkbox" name="viewStock"> View Stock</label>
+          <label><input type="checkbox" name="sellProducts"> Sell Products</label>
+          <label><input type="checkbox" name="collectPayments"> Collect Installments</label>
+          <label><input type="checkbox" name="viewCustomers"> View Customers</label>
+          <label><input type="checkbox" name="viewReports"> View Reports</label>
+        </div>
+        <div class="notice">Staff User ID will be generated by the backend. This form does not create an account yet.</div>
+        <div class="modal-actions">
+          <button type="button" class="secondary-btn" onclick="closeModal()">Cancel</button>
+          <button class="primary-btn" type="submit">Validate Staff Details</button>
+        </div>
+      </form>`;
+  }
+
+  backdrop.classList.add("show");
+
+  $("demoForm").addEventListener("submit",event=>{
+    event.preventDefault();
+    toast("Form validated. Saving requires backend integration.");
+    closeModal();
+  });
+}
+window.openModal=openModal;
+
+function closeModal(){
+  $("modalBackdrop").classList.remove("show");
+}
+window.closeModal=closeModal;
+
+$("modalBackdrop").addEventListener("click",event=>{
+  if(event.target===$("modalBackdrop"))closeModal();
+});
+
+/* SEARCH AND FILTERS */
+[
+  ["saleSearch",renderSales],["saleFilter",renderSales],
+  ["installmentSearch",renderInstallments],["installmentFilter",renderInstallments],
+  ["paymentSearch",renderPayments],
+  ["customerSearch",renderCustomers],
+  ["stockSearch",renderStock],["stockFilter",renderStock],
+  ["movementSearch",renderMovements],
+  ["staffSearch",renderStaff],
+  ["auditSearch",renderAudit]
+].forEach(([id,fn])=>{
+  $(id).addEventListener("input",fn);
+  $(id).addEventListener("change",fn);
+});
+
+function renderAll(){
+  renderOverview();
+  renderSales();
+  renderInstallments();
+  renderPayments();
+  renderCustomers();
+  renderStock();
+  renderMovements();
+  renderStaff();
+  renderAudit();
+}
+renderAll();
+</script>
+
+</body>
+</html>

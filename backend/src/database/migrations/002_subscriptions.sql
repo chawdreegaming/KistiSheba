@@ -8,6 +8,16 @@ BEGIN;
 CREATE TABLE IF NOT EXISTS subscription_plans (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 
+
+BEGIN;
+
+-- =========================================
+-- 1. SUBSCRIPTION PLANS
+-- =========================================
+
+CREATE TABLE IF NOT EXISTS subscription_plans (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
     plan_code VARCHAR(40) NOT NULL UNIQUE,
     name VARCHAR(100) NOT NULL,
     duration_months INTEGER NOT NULL,
@@ -27,47 +37,17 @@ CREATE TABLE IF NOT EXISTS subscription_plans (
 );
 
 -- =========================================
--- INSERT FIVE DEFAULT PLANS
+-- 2. DEFAULT SUBSCRIPTION PLANS
 -- =========================================
 
 INSERT INTO subscription_plans
     (plan_code, name, duration_months, price, description)
 VALUES
-    (
-        'MONTHLY',
-        'Monthly',
-        1,
-        0,
-        '১ মাসের সাবস্ক্রিপশন'
-    ),
-    (
-        'HALF_YEARLY',
-        'Half-Yearly',
-        6,
-        0,
-        '৬ মাসের সাবস্ক্রিপশন'
-    ),
-    (
-        'YEARLY',
-        'Yearly',
-        12,
-        0,
-        '১ বছরের সাবস্ক্রিপশন'
-    ),
-    (
-        'TWO_YEARS',
-        'Two Years',
-        24,
-        0,
-        '২ বছরের সাবস্ক্রিপশন'
-    ),
-    (
-        'LIFETIME_10Y',
-        'Lifetime',
-        120,
-        0,
-        '১০ বছরের সাবস্ক্রিপশন'
-    )
+    ('MONTHLY', 'Monthly', 1, 0, '১ মাসের সাবস্ক্রিপশন'),
+    ('HALF_YEARLY', 'Half-Yearly', 6, 0, '৬ মাসের সাবস্ক্রিপশন'),
+    ('YEARLY', 'Yearly', 12, 0, '১ বছরের সাবস্ক্রিপশন'),
+    ('TWO_YEARS', 'Two Years', 24, 0, '২ বছরের সাবস্ক্রিপশন'),
+    ('LIFETIME_10Y', 'Lifetime', 120, 0, '১০ বছরের সাবস্ক্রিপশন')
 ON CONFLICT (plan_code)
 DO UPDATE SET
     name = EXCLUDED.name,
@@ -76,7 +56,7 @@ DO UPDATE SET
     updated_at = NOW();
 
 -- =========================================
--- SHOWROOM SUBSCRIPTIONS
+-- 3. SHOWROOM SUBSCRIPTIONS
 -- =========================================
 
 CREATE TABLE IF NOT EXISTS showroom_subscriptions (
@@ -88,7 +68,8 @@ CREATE TABLE IF NOT EXISTS showroom_subscriptions (
     plan_id UUID NOT NULL
         REFERENCES subscription_plans(id) ON DELETE RESTRICT,
 
-    -- Purchase-time price snapshot
+    -- Purchase-time price snapshot.
+    -- Later plan price changes do not alter this amount.
     amount NUMERIC(12,2) NOT NULL
         CHECK (amount >= 0),
 
@@ -121,20 +102,27 @@ CREATE TABLE IF NOT EXISTS showroom_subscriptions (
             expires_at IS NULL
             OR starts_at IS NULL
             OR expires_at > starts_at
-        )
+        ),
+
+    -- Required for tenant-safe composite foreign keys.
+    CONSTRAINT showroom_subscription_id_tenant_unique
+        UNIQUE (id, showroom_id)
 );
 
-CREATE INDEX IF NOT EXISTS idx_showroom_subscriptions_showroom
-    ON showroom_subscriptions(showroom_id);
+CREATE INDEX IF NOT EXISTS
+idx_showroom_subscriptions_showroom
+ON showroom_subscriptions(showroom_id);
 
-CREATE INDEX IF NOT EXISTS idx_showroom_subscriptions_status
-    ON showroom_subscriptions(status);
+CREATE INDEX IF NOT EXISTS
+idx_showroom_subscriptions_status
+ON showroom_subscriptions(status);
 
-CREATE INDEX IF NOT EXISTS idx_showroom_subscriptions_expiry
-    ON showroom_subscriptions(expires_at);
+CREATE INDEX IF NOT EXISTS
+idx_showroom_subscriptions_expiry
+ON showroom_subscriptions(expires_at);
 
 -- =========================================
--- SUBSCRIPTION PAYMENTS
+-- 4. SUBSCRIPTION PAYMENTS
 -- =========================================
 
 CREATE TABLE IF NOT EXISTS subscription_payments (
@@ -143,8 +131,7 @@ CREATE TABLE IF NOT EXISTS subscription_payments (
     showroom_id UUID NOT NULL
         REFERENCES showrooms(id) ON DELETE RESTRICT,
 
-    subscription_id UUID NOT NULL
-        REFERENCES showroom_subscriptions(id) ON DELETE RESTRICT,
+    subscription_id UUID NOT NULL,
 
     amount NUMERIC(12,2) NOT NULL
         CHECK (amount > 0),
@@ -173,20 +160,35 @@ CREATE TABLE IF NOT EXISTS subscription_payments (
     payment_details JSONB NOT NULL DEFAULT '{}'::JSONB,
 
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    -- Prevent cross-showroom subscription payment links.
+    CONSTRAINT subscription_payment_tenant_fk
+        FOREIGN KEY (subscription_id, showroom_id)
+        REFERENCES showroom_subscriptions(id, showroom_id)
+        ON DELETE RESTRICT,
+
+    CONSTRAINT subscription_payment_verification_check
+        CHECK (
+            (status = 'verified' AND verified_at IS NOT NULL)
+            OR status <> 'verified'
+        )
 );
 
-CREATE INDEX IF NOT EXISTS idx_subscription_payments_showroom
-    ON subscription_payments(showroom_id);
+CREATE INDEX IF NOT EXISTS
+idx_subscription_payments_showroom
+ON subscription_payments(showroom_id);
 
-CREATE INDEX IF NOT EXISTS idx_subscription_payments_subscription
-    ON subscription_payments(subscription_id);
+CREATE INDEX IF NOT EXISTS
+idx_subscription_payments_subscription
+ON subscription_payments(subscription_id);
 
-CREATE INDEX IF NOT EXISTS idx_subscription_payments_status
-    ON subscription_payments(status);
+CREATE INDEX IF NOT EXISTS
+idx_subscription_payments_status
+ON subscription_payments(status);
 
 -- =========================================
--- SUBSCRIPTION HISTORY
+-- 5. SUBSCRIPTION HISTORY
 -- =========================================
 
 CREATE TABLE IF NOT EXISTS subscription_history (
@@ -195,8 +197,7 @@ CREATE TABLE IF NOT EXISTS subscription_history (
     showroom_id UUID NOT NULL
         REFERENCES showrooms(id) ON DELETE RESTRICT,
 
-    subscription_id UUID
-        REFERENCES showroom_subscriptions(id) ON DELETE SET NULL,
+    subscription_id UUID,
 
     action VARCHAR(50) NOT NULL,
 
@@ -208,38 +209,49 @@ CREATE TABLE IF NOT EXISTS subscription_history (
 
     details JSONB NOT NULL DEFAULT '{}'::JSONB,
 
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    -- A history entry cannot point to another showroom's
+    -- subscription. RESTRICT preserves historical integrity.
+    CONSTRAINT subscription_history_tenant_fk
+        FOREIGN KEY (subscription_id, showroom_id)
+        REFERENCES showroom_subscriptions(id, showroom_id)
+        ON DELETE RESTRICT
 );
 
-CREATE INDEX IF NOT EXISTS idx_subscription_history_showroom
-    ON subscription_history(showroom_id);
+CREATE INDEX IF NOT EXISTS
+idx_subscription_history_showroom
+ON subscription_history(showroom_id);
 
-CREATE INDEX IF NOT EXISTS idx_subscription_history_created
-    ON subscription_history(created_at DESC);
+CREATE INDEX IF NOT EXISTS
+idx_subscription_history_created
+ON subscription_history(created_at DESC);
 
 -- =========================================
--- UPDATED_AT TRIGGERS
--- Uses function from 001_core.sql
+-- 6. UPDATED_AT TRIGGERS
 -- =========================================
 
-DROP TRIGGER IF EXISTS trg_subscription_plans_updated
-    ON subscription_plans;
+DROP TRIGGER IF EXISTS
+trg_subscription_plans_updated
+ON subscription_plans;
 
 CREATE TRIGGER trg_subscription_plans_updated
 BEFORE UPDATE ON subscription_plans
 FOR EACH ROW
 EXECUTE FUNCTION update_updated_at_column();
 
-DROP TRIGGER IF EXISTS trg_showroom_subscriptions_updated
-    ON showroom_subscriptions;
+DROP TRIGGER IF EXISTS
+trg_showroom_subscriptions_updated
+ON showroom_subscriptions;
 
 CREATE TRIGGER trg_showroom_subscriptions_updated
 BEFORE UPDATE ON showroom_subscriptions
 FOR EACH ROW
 EXECUTE FUNCTION update_updated_at_column();
 
-DROP TRIGGER IF EXISTS trg_subscription_payments_updated
-    ON subscription_payments;
+DROP TRIGGER IF EXISTS
+trg_subscription_payments_updated
+ON subscription_payments;
 
 CREATE TRIGGER trg_subscription_payments_updated
 BEFORE UPDATE ON subscription_payments

@@ -1,8 +1,14 @@
 
 "use strict";
 
-const { query } = require("../config/database");
-const { verifyToken } = require("../utils/token");
+const {
+  adminQuery
+} = require("../config/database");
+
+const {
+  verifyToken
+} = require("../utils/token");
+
 const {
   withTenantTransaction,
   TenantSecurityError
@@ -15,16 +21,63 @@ const ALLOWED_ROLES = new Set([
   "customer"
 ]);
 
-function sendAuthError(res, statusCode, message) {
+const PASSWORD_CHANGE_ALLOWED_ROUTES = new Set([
+  "GET /me",
+  "POST /change-password"
+]);
+
+function sendAuthError(res, statusCode, message, extra = {}) {
   return res.status(statusCode).json({
     success: false,
-    message
+    message,
+    ...extra
   });
+}
+
+function isPasswordChangeAllowed(req) {
+  const routeKey = `${req.method.toUpperCase()} ${req.path}`;
+
+  return PASSWORD_CHANGE_ALLOWED_ROUTES.has(routeKey);
+}
+
+async function loadCurrentAccount(userId) {
+  /*
+   * The dedicated admin connection is used only by
+   * this trusted backend middleware to verify identity.
+   *
+   * It must never be exposed to frontend clients.
+   */
+  const result = await adminQuery(
+    `
+    SELECT
+      id,
+      user_code,
+      account_type,
+      showroom_id,
+      status,
+      must_change_password,
+      auth_version
+
+    FROM public.users
+
+    WHERE id = $1
+
+    LIMIT 1
+    `,
+    [userId]
+  );
+
+  if (result.rowCount !== 1) {
+    return null;
+  }
+
+  return result.rows[0];
 }
 
 async function authenticateToken(req, res, next) {
   try {
-    const authorization = req.headers.authorization || "";
+    const authorization =
+      req.headers.authorization || "";
 
     if (!authorization.startsWith("Bearer ")) {
       return sendAuthError(
@@ -34,7 +87,9 @@ async function authenticateToken(req, res, next) {
       );
     }
 
-    const token = authorization.slice(7).trim();
+    const token = authorization
+      .slice(7)
+      .trim();
 
     if (!token) {
       return sendAuthError(
@@ -56,17 +111,33 @@ async function authenticateToken(req, res, next) {
       );
     }
 
-    const userId = String(decoded.userId || "").trim();
-    const tokenRole = String(decoded.role || "")
-      .trim()
-      .toLowerCase();
+    const userId = String(
+      decoded.userId || ""
+    ).trim();
+
+    const tokenRole = String(
+      decoded.role || ""
+    ).trim().toLowerCase();
 
     const tokenTenantId =
       decoded.tenantId == null
         ? null
         : String(decoded.tenantId).trim();
 
-    if (!userId || !ALLOWED_ROLES.has(tokenRole)) {
+    const tokenMembershipId =
+      decoded.membershipId == null
+        ? null
+        : String(decoded.membershipId).trim();
+
+    const tokenAuthVersion =
+      Number(decoded.authVersion);
+
+    if (
+      !userId ||
+      !ALLOWED_ROLES.has(tokenRole) ||
+      !Number.isInteger(tokenAuthVersion) ||
+      tokenAuthVersion < 1
+    ) {
       return sendAuthError(
         res,
         401,
@@ -75,36 +146,18 @@ async function authenticateToken(req, res, next) {
     }
 
     /*
-     * Read the current account from PostgreSQL.
-     * Never trust role, status or tenant information
-     * from the JWT alone.
+     * Read the latest account state from PostgreSQL.
+     * JWT role and tenant values are never trusted alone.
      */
-    const userResult = await query(
-      `
-      SELECT
-        id,
-        account_type,
-        showroom_id,
-        status
+    const user = await loadCurrentAccount(userId);
 
-      FROM users
-
-      WHERE id = $1
-
-      LIMIT 1
-      `,
-      [userId]
-    );
-
-    if (userResult.rowCount !== 1) {
+    if (!user) {
       return sendAuthError(
         res,
         401,
         "Account not found."
       );
     }
-
-    const user = userResult.rows[0];
 
     if (user.status !== "active") {
       return sendAuthError(
@@ -114,78 +167,123 @@ async function authenticateToken(req, res, next) {
       );
     }
 
-    const databaseRole = String(user.account_type || "")
-      .trim()
-      .toLowerCase();
+    const databaseRole = String(
+      user.account_type || ""
+    ).trim().toLowerCase();
 
     const databaseTenantId =
       user.showroom_id == null
         ? null
         : String(user.showroom_id).trim();
 
+    const databaseAuthVersion =
+      Number(user.auth_version || 1);
+
     /*
-     * Reject tokens whose identity, role or tenant
-     * no longer matches the database.
+     * Invalidate old tokens whenever the account role,
+     * showroom, or authentication version changes.
      */
     if (
       databaseRole !== tokenRole ||
-      databaseTenantId !== tokenTenantId
+      databaseTenantId !== tokenTenantId ||
+      databaseAuthVersion !== tokenAuthVersion
     ) {
       return sendAuthError(
         res,
         401,
-        "Your account information has changed. Please log in again."
+        "Your login session is no longer valid. Please log in again."
       );
     }
 
     /*
-     * Super Admin is handled through separate admin
-     * database connections in admin operations.
+     * Super Admin does not belong to a showroom.
      */
     if (tokenRole === "super_admin") {
-      if (databaseTenantId !== null) {
+      if (
+        databaseTenantId !== null ||
+        tokenMembershipId !== null
+      ) {
         return sendAuthError(
           res,
           403,
           "Invalid Super Admin account configuration."
         );
       }
+    } else {
+      /*
+       * Every showroom account must have a valid
+       * active membership in its own showroom.
+       */
+      if (!databaseTenantId || !tokenMembershipId) {
+        return sendAuthError(
+          res,
+          403,
+          "This account is not linked to a valid showroom membership."
+        );
+      }
 
-      req.user = {
-        userId: String(user.id),
-        role: "super_admin",
-        tenantId: null,
-        membershipId: null
+      const tenantUser = {
+        userId,
+        role: databaseRole,
+        tenantId: databaseTenantId
       };
 
-      return next();
+      const membership = await withTenantTransaction(
+        {
+          user: tenantUser
+        },
+        async (client, verifiedIdentity) => {
+          return {
+            userId: verifiedIdentity.userId,
+            tenantId: verifiedIdentity.tenantId,
+            role: verifiedIdentity.role,
+            membershipId: verifiedIdentity.membershipId
+          };
+        }
+      );
+
+      if (
+        membership.membershipId !== tokenMembershipId
+      ) {
+        return sendAuthError(
+          res,
+          401,
+          "Your showroom membership has changed. Please log in again."
+        );
+      }
     }
 
     /*
-     * Every showroom account must have a showroom.
+     * Attach trusted database identity to the request.
      */
-    if (!databaseTenantId) {
-      return sendAuthError(
-        res,
-        403,
-        "This account is not linked to a showroom."
-      );
-    }
-
     req.user = {
-      userId: String(user.id),
+      userId,
       role: databaseRole,
       tenantId: databaseTenantId,
-      membershipId: decoded.membershipId || null
+      membershipId: tokenMembershipId,
+      authVersion: databaseAuthVersion,
+      mustChangePassword:
+        user.must_change_password === true
     };
 
     /*
-     * Verify active membership inside a signed
-     * tenant transaction before allowing the request.
+     * Force users with temporary or initial passwords
+     * to change their password before accessing other APIs.
      */
-    await withTenantTransaction(req, async () => {
-      return true;
-    });
+    if (
+      req.user.mustChangePassword &&
+      !isPasswordChangeAllowed(req)
+    ) {
+      return sendAuthError(
+        res,
+        403,
+        "You must change your password before continuing.",
+        {
+          code: "PASSWORD_CHANGE_REQUIRED",
+          mustChangePassword: true
+        }
+      );
+    }
 
     return next();
 
@@ -198,7 +296,10 @@ async function authenticateToken(req, res, next) {
       );
     }
 
-    console.error("Authentication middleware error:", error);
+    console.error(
+      "Authentication middleware error:",
+      error.message
+    );
 
     return sendAuthError(
       res,

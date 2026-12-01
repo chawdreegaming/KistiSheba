@@ -1,0 +1,243 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#10132f">
+<title>Create Account | KistiSheba</title>
+<style>
+:root{
+  --navy:#10132f;
+  --purple:#7657e8;
+  --purple2:#9673f5;
+  --text:#22233b;
+  --muted:#777b91;
+  --border:#e7e7f0;
+  --bg:#f5f5fb;
+}
+*{box-sizing:border-box}
+body{
+  margin:0;padding:30px 16px;min-height:100vh;
+  font-family:Arial,Helvetica,sans-serif;
+  background:var(--bg);color:var(--text);
+}
+.container{
+  max-width:760px;margin:auto;background:#fff;
+  border-radius:22px;overflow:hidden;
+  box-shadow:0 20px 60px rgba(24,20,65,.11);
+}
+.header{
+  padding:32px 38px;color:#fff;
+  background:linear-gradient(120deg,#10132f,#30236f 65%,#7657e8);
+}
+.brand{display:flex;align-items:center;gap:11px;font-size:21px;font-weight:800}
+.logo{
+  height:41px;width:41px;border-radius:13px;
+  display:grid;place-items:center;font-size:21px;
+  background:linear-gradient(135deg,#b59aff,#6849d8);
+}
+.header h1{font-size:27px;margin:25px 0 8px}
+.header p{margin:0;color:#d9d5f5;font-size:14px;line-height:1.6}
+.form-area{padding:32px 38px 38px}
+.section-title{
+  font-size:15px;font-weight:800;color:var(--navy);
+  margin:5px 0 19px;padding-bottom:11px;
+  border-bottom:1px solid var(--border);
+}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:17px}
+.field{margin-bottom:17px}
+.field.full{grid-column:1/-1}
+label{
+  display:block;font-size:13px;font-weight:700;
+  margin-bottom:8px;color:#36374c;
+}
+input,select,textarea{
+  width:100%;min-height:48px;padding:12px 13px;
+  border:1px solid var(--border);border-radius:11px;
+  outline:none;background:#fff;font-size:14px;
+  font-family:inherit;color:var(--text);
+}
+textarea{min-height:85px;resize:vertical}
+input:focus,select:focus,textarea:focus{
+  border-color:var(--purple);
+  box-shadow:0 0 0 3px rgba(118,87,232,.10);
+}
+.hint{font-size:11px;color:var(--muted);margin-top:6px;line-height:1.5}
+.required{color:#df4c69}
+.notice{
+  padding:14px 15px;border-radius:12px;
+  background:#f3f0ff;color:#55429a;
+  font-size:12px;line-height:1.7;margin:8px 0 20px;
+}
+.check-row{
+  display:flex;align-items:flex-start;gap:9px;
+  font-size:12px;color:var(--muted);line-height:1.6;
+  margin:17px 0 22px;
+}
+.check-row input{width:16px;min-height:16px;margin:1px 0 0;accent-color:var(--purple)}
+.submit{
+  width:100%;height:52px;border:0;border-radius:12px;
+  color:white;font-size:15px;font-weight:800;cursor:pointer;
+  background:linear-gradient(100deg,#6044d5,#9270f5);
+  box-shadow:0 9px 22px rgba(104,76,213,.2);
+}
+.submit:hover{filter:brightness(1.05)}
+.message{
+  display:none;margin-top:15px;padding:13px;
+  border-radius:10px;background:#fff4e5;
+  color:#885400;font-size:13px;line-height:1.6;
+}
+.footer{text-align:center;font-size:13px;color:var(--muted);margin-top:22px}
+.footer a{color:var(--purple);font-weight:700;text-decoration:none}
+@media(max-width:600px){
+  body{padding:12px}
+  .container{border-radius:17px}
+  .header{padding:25px 22px}
+  .header h1{font-size:23px;margin-top:21px}
+  .form-area{padding:25px 21px 28px}
+  .grid{grid-template-columns:1fr;gap:0}
+  .field.full{grid-column:auto}
+}
+</style>
+</head>
+<body>
+
+<main class="container">
+  <header class="header">
+    <div class="brand">
+      <div class="logo">K</div>
+      <span>KistiSheba</span>
+    </div>
+    <h1>Create Your Showroom Account</h1>
+    <p>Submit your showroom details to apply for a KistiSheba account.</p>
+  </header>
+
+  <section class="form-area">
+    <form id="registerForm" novalidate>
+      <h2 class="section-title">Owner Information</h2>
+
+      <div class="grid">
+        <div class="field">
+          <label for="ownerName">Owner Full Name <span class="required">*</span></label>
+          <input id="ownerName" name="ownerName" type="text" maxlength="100" placeholder="Your full name" required>
+        </div>
+
+        <div class="field">
+          <label for="email">Email Address <span class="required">*</span></label>
+          <input id="email" name="email" type="email" maxlength="254" placeholder="example@email.com" autocomplete="email" required>
+        </div>
+
+        <div class="field">
+          <label for="phone">Mobile Number <span class="required">*</span></label>
+          <input id="phone" name="phone" type="tel" maxlength="20" placeholder="01XXXXXXXXX" autocomplete="tel" required>
+        </div>
+
+        <div class="field">
+          <label for="district">District <span class="required">*</span></label>
+          <input id="district" name="district" type="text" maxlength="80" placeholder="Your district" required>
+        </div>
+      </div>
+
+      <h2 class="section-title">Showroom Information</h2>
+
+      <div class="grid">
+        <div class="field">
+          <label for="showroomName">Showroom Name <span class="required">*</span></label>
+          <input id="showroomName" name="showroomName" type="text" maxlength="120" placeholder="Your business name" required>
+        </div>
+
+        <div class="field">
+          <label for="businessType">Business Type <span class="required">*</span></label>
+          <select id="businessType" name="businessType" required>
+            <option value="">Select business type</option>
+            <option value="electronics">Electronics</option>
+            <option value="furniture">Furniture</option>
+            <option value="mobile">Mobile & Gadgets</option>
+            <option value="motorcycle">Motorcycle</option>
+            <option value="home_appliances">Home Appliances</option>
+            <option value="other">Other</option>
+          </select>
+        </div>
+
+        <div class="field full">
+          <label for="address">Showroom Full Address <span class="required">*</span></label>
+          <textarea id="address" name="address" maxlength="500" placeholder="House, road, area, district..." required></textarea>
+        </div>
+      </div>
+
+      <h2 class="section-title">Subscription Plan</h2>
+
+      <div class="field">
+        <label for="plan">Choose a Plan <span class="required">*</span></label>
+        <select id="plan" name="plan" required>
+          <option value="">Select your preferred plan</option>
+          <option value="monthly">Monthly — 1 Month</option>
+          <option value="half_yearly">Half-Yearly — 6 Months</option>
+          <option value="yearly">Yearly — 12 Months</option>
+          <option value="two_years">Two Years — 24 Months</option>
+          <option value="lifetime">Lifetime — 120 Months</option>
+        </select>
+        <div class="hint">Plan prices will be shown after the subscription pricing is connected.</div>
+      </div>
+
+      <div class="notice">
+        <strong>Application process:</strong><br>
+        1. Submit your showroom application.<br>
+        2. Super Admin will review your information.<br>
+        3. If approved, you will receive your User ID by email.<br>
+        4. Use your User ID and email OTP to activate your account.
+      </div>
+
+      <label class="check-row">
+        <input type="checkbox" id="agree" required>
+        <span>I confirm that the information provided is correct and agree to the KistiSheba terms and privacy policy.</span>
+      </label>
+
+      <button class="submit" type="submit">Submit Application →</button>
+      <div class="message" id="message" role="status"></div>
+    </form>
+
+    <div class="footer">
+      Already have an account? <a href="login.html">Sign In</a>
+    </div>
+  </section>
+</main>
+
+<script>
+"use strict";
+
+const form = document.getElementById("registerForm");
+const message = document.getElementById("message");
+
+form.addEventListener("submit", (event) => {
+  event.preventDefault();
+
+  if (!form.reportValidity()) return;
+
+  const email = document.getElementById("email").value.trim();
+  const phone = document.getElementById("phone").value.trim();
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    showMessage("Please enter a valid email address.");
+    return;
+  }
+
+  if (!/^[0-9+\-\s()]{7,20}$/.test(phone)) {
+    showMessage("Please enter a valid mobile number.");
+    return;
+  }
+
+  showMessage(
+    "Your application form is ready. Backend submission and Super Admin approval will be connected in the next integration step."
+  );
+});
+
+function showMessage(text) {
+  message.textContent = text;
+  message.style.display = "block";
+}
+</script>
+
+</body>
+</html>

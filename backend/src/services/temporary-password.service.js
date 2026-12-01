@@ -5,24 +5,31 @@ const {
   verifyPassword
 } = require("../utils/password");
 
-/**
- * Verify and consume a Super Admin-issued temporary password.
- *
- * IMPORTANT:
- * Call this function inside an existing PostgreSQL transaction.
- *
- * A successful verification:
- * 1. Locks the temporary password record.
- * 2. Checks its expiry.
- * 3. Verifies the bcrypt hash.
- * 4. Confirms the account is active.
- * 5. Marks the temporary password as used.
- * 6. Saves its hash as the current password.
- * 7. Forces the user to change the password.
- *
- * Only a temporary password created through the
- * Super Admin approval process should be accepted.
- */
+/*
+=====================================================
+KISTISHEBA
+TEMPORARY PASSWORD SERVICE
+=====================================================
+
+RULES:
+
+1. Temporary Password has no time-based expiry.
+2. It remains valid until the first successful login.
+3. It can only be consumed once.
+4. Only active Owner, Staff and Customer accounts
+   can use showroom temporary passwords.
+5. Owner initial password:
+   Mandatory password change after first login.
+6. Staff/Customer initial password:
+   Password change is optional.
+7. Super Admin-approved password reset:
+   Mandatory password change after first login.
+
+IMPORTANT:
+Call this function inside a trusted PostgreSQL
+transaction.
+=====================================================
+*/
 
 async function verifyAndConsumeTemporaryPassword({
   client,
@@ -30,6 +37,12 @@ async function verifyAndConsumeTemporaryPassword({
   showroomId,
   temporaryPassword
 }) {
+  /*
+  ---------------------------------------------------
+  1. VALIDATE INPUT
+  ---------------------------------------------------
+  */
+
   if (!client || typeof client.query !== "function") {
     throw new Error(
       "A valid database transaction client is required."
@@ -57,7 +70,14 @@ async function verifyAndConsumeTemporaryPassword({
     };
   }
 
-  // Find and lock the active temporary password.
+  /*
+  ---------------------------------------------------
+  2. LOCK ACTIVE TEMPORARY PASSWORD RECORD
+
+  No expiry condition is used.
+  ---------------------------------------------------
+  */
+
   const resetResult = await client.query(
     `
     SELECT
@@ -67,7 +87,7 @@ async function verifyAndConsumeTemporaryPassword({
       temporary_password_hash,
       purpose,
       status,
-      expires_at
+      created_at
 
     FROM public.temporary_password_resets
 
@@ -96,45 +116,29 @@ async function verifyAndConsumeTemporaryPassword({
 
   const reset = resetResult.rows[0];
 
-  // Check expiry.
+  /*
+  ---------------------------------------------------
+  3. VERIFY PURPOSE
+  ---------------------------------------------------
+  */
+
   if (
-    !reset.expires_at ||
-    new Date(reset.expires_at).getTime() <= Date.now()
+    !["initial_password", "password_reset"].includes(
+      reset.purpose
+    )
   ) {
-    const expiredResult = await client.query(
-      `
-      UPDATE public.temporary_password_resets
-
-      SET status = 'expired'
-
-      WHERE id = $1
-        AND user_id = $2
-        AND showroom_id = $3
-        AND status = 'active'
-
-      RETURNING id
-      `,
-      [
-        reset.id,
-        userId,
-        showroomId
-      ]
-    );
-
-    if (expiredResult.rowCount !== 1) {
-      return {
-        success: false,
-        reason: "TEMPORARY_PASSWORD_ALREADY_USED"
-      };
-    }
-
     return {
       success: false,
-      reason: "TEMPORARY_PASSWORD_EXPIRED"
+      reason: "INVALID_PASSWORD_PURPOSE"
     };
   }
 
-  // Verify the supplied temporary password.
+  /*
+  ---------------------------------------------------
+  4. VERIFY SUPPLIED PASSWORD
+  ---------------------------------------------------
+  */
+
   const passwordMatches = await verifyPassword(
     temporaryPassword,
     reset.temporary_password_hash
@@ -147,7 +151,12 @@ async function verifyAndConsumeTemporaryPassword({
     };
   }
 
-  // Lock and validate the target account.
+  /*
+  ---------------------------------------------------
+  5. LOCK AND VERIFY TARGET USER
+  ---------------------------------------------------
+  */
+
   const userResult = await client.query(
     `
     SELECT
@@ -196,7 +205,38 @@ async function verifyAndConsumeTemporaryPassword({
     };
   }
 
-  // Consume the temporary password exactly once.
+  /*
+  ---------------------------------------------------
+  6. DETERMINE PASSWORD CHANGE REQUIREMENT
+  ---------------------------------------------------
+  */
+
+  let mustChangePassword = false;
+
+  if (reset.purpose === "password_reset") {
+    // All Super Admin-approved resets require change.
+    mustChangePassword = true;
+
+  } else if (
+    reset.purpose === "initial_password" &&
+    user.account_type === "owner"
+  ) {
+    // Owner must change initial password.
+    mustChangePassword = true;
+
+  } else {
+    // Staff and Customer can change it optionally.
+    mustChangePassword = false;
+  }
+
+  /*
+  ---------------------------------------------------
+  7. CONSUME TEMPORARY PASSWORD ONCE
+
+  No expires_at condition is used.
+  ---------------------------------------------------
+  */
+
   const consumeResult = await client.query(
     `
     UPDATE public.temporary_password_resets
@@ -209,7 +249,6 @@ async function verifyAndConsumeTemporaryPassword({
       AND user_id = $2
       AND showroom_id = $3
       AND status = 'active'
-      AND expires_at > NOW()
 
     RETURNING id
     `,
@@ -227,26 +266,45 @@ async function verifyAndConsumeTemporaryPassword({
     };
   }
 
-  // Save the verified temporary password hash.
-  // The user must change it immediately after login.
+  /*
+  ---------------------------------------------------
+  8. SAVE PASSWORD HASH TO USER ACCOUNT
+
+  The verified temporary password becomes the
+  current password.
+
+  Staff/Customer initial password remains usable
+  unless they choose to change it.
+
+  Owner initial password and all password resets
+  require a password change.
+  ---------------------------------------------------
+  */
+
   const updateUserResult = await client.query(
     `
     UPDATE public.users
 
     SET
       password_hash = $1,
-      must_change_password = TRUE,
+      must_change_password = $2,
       auth_version = auth_version + 1,
       updated_at = NOW()
 
-    WHERE id = $2
-      AND showroom_id = $3
+    WHERE id = $3
+      AND showroom_id = $4
       AND status = 'active'
 
-    RETURNING id, showroom_id
+    RETURNING
+      id,
+      showroom_id,
+      account_type,
+      must_change_password,
+      auth_version
     `,
     [
       reset.temporary_password_hash,
+      mustChangePassword,
       userId,
       showroomId
     ]
@@ -258,12 +316,23 @@ async function verifyAndConsumeTemporaryPassword({
     );
   }
 
+  const updatedUser = updateUserResult.rows[0];
+
+  /*
+  ---------------------------------------------------
+  9. SUCCESS
+  ---------------------------------------------------
+  */
+
   return {
     success: true,
-    userId: updateUserResult.rows[0].id,
-    showroomId: updateUserResult.rows[0].showroom_id,
+    userId: updatedUser.id,
+    showroomId: updatedUser.showroom_id,
+    accountType: updatedUser.account_type,
     purpose: reset.purpose,
-    mustChangePassword: true
+    mustChangePassword:
+      updatedUser.must_change_password === true,
+    authVersion: Number(updatedUser.auth_version)
   };
 }
 

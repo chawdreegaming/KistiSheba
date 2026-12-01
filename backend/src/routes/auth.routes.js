@@ -5,9 +5,7 @@ const express = require("express");
 const rateLimit = require("express-rate-limit");
 
 const {
-  query,
   adminQuery,
-  getClient,
   getAdminClient
 } = require("../config/database");
 
@@ -53,12 +51,36 @@ const loginLimiter = rateLimit({
   }
 });
 
-function sendError(res, statusCode, message, extra = {}) {
+function sendError(res, statusCode, message) {
   return res.status(statusCode).json({
     success: false,
-    message,
-    ...extra
+    message
   });
+}
+
+function normalizeUser(user) {
+  return {
+    id: String(user.id),
+    user_code: user.user_code,
+    showroom_id: user.showroom_id
+      ? String(user.showroom_id)
+      : null,
+    account_type: user.account_type,
+    full_name: user.full_name,
+    phone: user.phone,
+    email: user.email,
+    password_hash: user.password_hash,
+    must_change_password:
+      user.must_change_password === true,
+    auth_version: Number(user.auth_version || 1),
+    profile_image_url: user.profile_image_url,
+    status: user.status,
+    membership_id: user.membership_id
+      ? String(user.membership_id)
+      : null,
+    membership_status: user.membership_status || null,
+    showroom_status: user.showroom_status || null
+  };
 }
 
 function publicUser(user) {
@@ -76,38 +98,17 @@ function publicUser(user) {
   };
 }
 
-function normalizeUser(user) {
-  return {
-    id: String(user.id),
-    user_code: user.user_code,
-    showroom_id: user.showroom_id
-      ? String(user.showroom_id)
-      : null,
-    account_type: user.account_type,
-    full_name: user.full_name,
-    phone: user.phone,
-    email: user.email,
-    password_hash: user.password_hash,
-    must_change_password: user.must_change_password,
-    auth_version: Number(user.auth_version || 1),
-    profile_image_url: user.profile_image_url,
-    status: user.status,
-    membership_id: user.membership_id
-      ? String(user.membership_id)
-      : null,
-    membership_status: user.membership_status || null,
-    showroom_status: user.showroom_status || null
-  };
-}
-
 /*
 =====================================================
-LOAD ACCOUNT FOR LOGIN
+FIND ACCOUNT
+Trusted server-side Admin DB lookup.
+Never expose this connection to clients.
 =====================================================
 */
 
 async function findAccountForLogin(userCode) {
-  const sql = `
+  const result = await adminQuery(
+    `
     SELECT
       u.id,
       u.user_code,
@@ -140,12 +141,9 @@ async function findAccountForLogin(userCode) {
     WHERE u.user_code = $1
 
     LIMIT 1
-  `;
-
-  // Login lookup uses the application DB connection.
-  // This query must be permitted by the final users RLS
-  // design. Do not run migrations until this is audited.
-  const result = await query(sql, [userCode]);
+    `,
+    [userCode]
+  );
 
   if (result.rowCount !== 1) {
     return null;
@@ -156,7 +154,7 @@ async function findAccountForLogin(userCode) {
 
 /*
 =====================================================
-CHECK ACCOUNT AND SHOWROOM STATUS
+VALIDATE ACCOUNT STATUS
 =====================================================
 */
 
@@ -165,7 +163,7 @@ function validateLoginAccount(user) {
     return {
       success: false,
       statusCode: 403,
-      message: "This account type is not supported."
+      message: "Unsupported account type."
     };
   }
 
@@ -173,8 +171,7 @@ function validateLoginAccount(user) {
     return {
       success: false,
       statusCode: 403,
-      message:
-        "Your account is not active. Please contact the administrator."
+      message: "Your account is not active."
     };
   }
 
@@ -201,8 +198,7 @@ function validateLoginAccount(user) {
     return {
       success: false,
       statusCode: 403,
-      message:
-        "Your showroom membership is inactive or unavailable."
+      message: "Your showroom membership is inactive."
     };
   }
 
@@ -210,8 +206,7 @@ function validateLoginAccount(user) {
     return {
       success: false,
       statusCode: 403,
-      message:
-        "This showroom is not currently active."
+      message: "This showroom is not currently active."
     };
   }
 
@@ -220,12 +215,13 @@ function validateLoginAccount(user) {
 
 /*
 =====================================================
-VERIFY NORMAL OR TEMPORARY PASSWORD
+VERIFY PASSWORD
+Permanent password first.
+Temporary password second.
 =====================================================
 */
 
 async function verifyLoginPassword(user, password) {
-  // First try the existing permanent password.
   if (user.password_hash) {
     const matches = await verifyPassword(
       password,
@@ -240,18 +236,13 @@ async function verifyLoginPassword(user, password) {
     }
   }
 
-  // No temporary password flow for Super Admin.
   if (
     user.account_type === "super_admin" ||
     !user.showroom_id
   ) {
-    return {
-      success: false
-    };
+    return { success: false };
   }
 
-  // Temporary password verification consumes the
-  // record and updates password_hash transactionally.
   const result = await withTenantTransaction(
     {
       user: {
@@ -270,16 +261,9 @@ async function verifyLoginPassword(user, password) {
     }
   );
 
-  if (!result.success) {
-    return {
-      success: false,
-      reason: result.reason
-    };
-  }
-
   return {
-    success: true,
-    temporary: true
+    success: result.success === true,
+    temporary: result.success === true
   };
 }
 
@@ -294,7 +278,9 @@ async function updateLastLogin(user) {
     await adminQuery(
       `
       UPDATE public.users
+
       SET last_login_at = NOW()
+
       WHERE id = $1
         AND account_type = 'super_admin'
         AND status = 'active'
@@ -317,7 +303,9 @@ async function updateLastLogin(user) {
       await client.query(
         `
         UPDATE public.users
+
         SET last_login_at = NOW()
+
         WHERE id = $1
           AND showroom_id = $2
           AND status = 'active'
@@ -334,7 +322,6 @@ async function updateLastLogin(user) {
 /*
 =====================================================
 POST /api/auth/login
-Login using User ID and Password.
 =====================================================
 */
 
@@ -402,8 +389,7 @@ router.post("/login", loginLimiter, async (req, res) => {
       );
     }
 
-    // Refresh account information after a temporary
-    // password has been consumed.
+    // Reload account after temporary password consumption.
     const refreshedUser = await findAccountForLogin(
       user.user_code
     );
@@ -444,7 +430,7 @@ router.post("/login", loginLimiter, async (req, res) => {
       tokenType: "Bearer",
       user: publicUser(refreshedUser),
       passwordChangeRequired:
-        refreshedUser.must_change_password === true
+        refreshedUser.must_change_password
     });
 
   } catch (error) {
@@ -461,7 +447,6 @@ router.post("/login", loginLimiter, async (req, res) => {
 /*
 =====================================================
 GET /api/auth/me
-Get current authenticated account information.
 =====================================================
 */
 
@@ -571,8 +556,248 @@ router.get(
 
 /*
 =====================================================
+CHANGE PASSWORD - SUPER ADMIN
+=====================================================
+*/
+
+async function changeSuperAdminPassword(
+  req,
+  currentPassword,
+  newPassword
+) {
+  const client = await getAdminClient();
+
+  try {
+    await client.query("BEGIN");
+
+    const result = await client.query(
+      `
+      SELECT
+        id,
+        password_hash,
+        status
+
+      FROM public.users
+
+      WHERE id = $1
+        AND account_type = 'super_admin'
+        AND showroom_id IS NULL
+
+      FOR UPDATE
+      `,
+      [req.user.userId]
+    );
+
+    if (result.rowCount !== 1) {
+      await client.query("ROLLBACK");
+
+      return {
+        success: false,
+        statusCode: 404,
+        message: "Account not found."
+      };
+    }
+
+    const user = result.rows[0];
+
+    if (user.status !== "active") {
+      await client.query("ROLLBACK");
+
+      return {
+        success: false,
+        statusCode: 403,
+        message: "Your account is not active."
+      };
+    }
+
+    const matches = await verifyPassword(
+      currentPassword,
+      user.password_hash
+    );
+
+    if (!matches) {
+      await client.query("ROLLBACK");
+
+      return {
+        success: false,
+        statusCode: 401,
+        message: "Current password is incorrect."
+      };
+    }
+
+    const passwordHash = await hashPassword(newPassword);
+
+    const updateResult = await client.query(
+      `
+      UPDATE public.users
+
+      SET
+        password_hash = $1,
+        must_change_password = FALSE,
+        auth_version = COALESCE(auth_version, 1) + 1,
+        updated_at = NOW()
+
+      WHERE id = $2
+        AND account_type = 'super_admin'
+        AND status = 'active'
+
+      RETURNING id
+      `,
+      [
+        passwordHash,
+        req.user.userId
+      ]
+    );
+
+    if (updateResult.rowCount !== 1) {
+      throw new Error("Password update failed.");
+    }
+
+    await client.query("COMMIT");
+
+    return { success: true };
+
+  } catch (error) {
+    try {
+      await client.query("ROLLBACK");
+    } catch (_) {}
+
+    throw error;
+
+  } finally {
+    client.release();
+  }
+}
+
+/*
+=====================================================
+CHANGE PASSWORD - SHOWROOM USERS
+=====================================================
+*/
+
+async function changeTenantUserPassword(
+  req,
+  currentPassword,
+  newPassword
+) {
+  return withTenantTransaction(
+    req,
+    async (client) => {
+      const result = await client.query(
+        `
+        SELECT
+          id,
+          showroom_id,
+          password_hash,
+          status
+
+        FROM public.users
+
+        WHERE id = $1
+          AND showroom_id = $2
+
+        FOR UPDATE
+        `,
+        [
+          req.user.userId,
+          req.user.tenantId
+        ]
+      );
+
+      if (result.rowCount !== 1) {
+        return {
+          success: false,
+          statusCode: 404,
+          message: "Account not found."
+        };
+      }
+
+      const user = result.rows[0];
+
+      if (user.status !== "active") {
+        return {
+          success: false,
+          statusCode: 403,
+          message: "Your account is not active."
+        };
+      }
+
+      if (!user.password_hash) {
+        return {
+          success: false,
+          statusCode: 403,
+          message: "A temporary password is required."
+        };
+      }
+
+      const matches = await verifyPassword(
+        currentPassword,
+        user.password_hash
+      );
+
+      if (!matches) {
+        return {
+          success: false,
+          statusCode: 401,
+          message: "Current password is incorrect."
+        };
+      }
+
+      const passwordHash = await hashPassword(newPassword);
+
+      const updateResult = await client.query(
+        `
+        UPDATE public.users
+
+        SET
+          password_hash = $1,
+          must_change_password = FALSE,
+          auth_version = COALESCE(auth_version, 1) + 1,
+          updated_at = NOW()
+
+        WHERE id = $2
+          AND showroom_id = $3
+          AND status = 'active'
+
+        RETURNING id
+        `,
+        [
+          passwordHash,
+          req.user.userId,
+          req.user.tenantId
+        ]
+      );
+
+      if (updateResult.rowCount !== 1) {
+        throw new Error("Password update failed.");
+      }
+
+      await client.query(
+        `
+        UPDATE public.temporary_password_resets
+
+        SET
+          status = 'revoked',
+          revoked_at = NOW()
+
+        WHERE user_id = $1
+          AND showroom_id = $2
+          AND status = 'active'
+        `,
+        [
+          req.user.userId,
+          user.showroom_id
+        ]
+      );
+
+      return { success: true };
+    }
+  );
+}
+
+/*
+=====================================================
 POST /api/auth/change-password
-Change password using the current password.
 =====================================================
 */
 
@@ -580,9 +805,6 @@ router.post(
   "/change-password",
   authenticateToken,
   async (req, res) => {
-    let client;
-    let transactionStarted = false;
-
     try {
       const currentPassword =
         typeof req.body.currentPassword === "string"
@@ -604,11 +826,11 @@ router.post(
 
       try {
         validatePassword(newPassword);
-      } catch (validationError) {
+      } catch (error) {
         return sendError(
           res,
           400,
-          validationError.message
+          error.message
         );
       }
 
@@ -620,171 +842,29 @@ router.post(
         );
       }
 
+      let result;
+
       if (req.user.role === "super_admin") {
-        client = await getAdminClient();
+        result = await changeSuperAdminPassword(
+          req,
+          currentPassword,
+          newPassword
+        );
       } else {
-        client = await getClient();
-      }
-
-      await client.query("BEGIN");
-      transactionStarted = true;
-
-      if (req.user.role !== "super_admin") {
-        // A tenant context must be installed before
-        // querying tenant-protected account data.
-        const { createSignedContext } =
-          require("../database/tenant-transaction-internal");
-
-        const context = createSignedContext(
-          req.user.userId,
-          req.user.tenantId,
-          req.user.role
-        );
-
-        await client.query(
-          `
-          SELECT
-            set_config('app.current_user_id', $1, true),
-            set_config('app.current_showroom_id', $2, true),
-            set_config('app.current_role', $3, true),
-            set_config('app.context_expires_at', $4, true),
-            set_config('app.context_signature', $5, true)
-          `,
-          [
-            req.user.userId,
-            req.user.tenantId,
-            req.user.role,
-            context.expiresAt,
-            context.signature
-          ]
+        result = await changeTenantUserPassword(
+          req,
+          currentPassword,
+          newPassword
         );
       }
 
-      const userResult = await client.query(
-        `
-        SELECT
-          id,
-          showroom_id,
-          password_hash,
-          status,
-          auth_version
-
-        FROM public.users
-
-        WHERE id = $1
-          AND (
-            $2::uuid IS NULL
-            OR showroom_id = $2
-          )
-
-        FOR UPDATE
-        `,
-        [
-          req.user.userId,
-          req.user.tenantId
-        ]
-      );
-
-      if (userResult.rowCount !== 1) {
-        await client.query("ROLLBACK");
-        transactionStarted = false;
-
+      if (!result.success) {
         return sendError(
           res,
-          404,
-          "Account not found."
+          result.statusCode,
+          result.message
         );
       }
-
-      const user = userResult.rows[0];
-
-      if (user.status !== "active") {
-        await client.query("ROLLBACK");
-        transactionStarted = false;
-
-        return sendError(
-          res,
-          403,
-          "Your account is not active."
-        );
-      }
-
-      if (!user.password_hash) {
-        await client.query("ROLLBACK");
-        transactionStarted = false;
-
-        return sendError(
-          res,
-          403,
-          "A temporary password is required before changing your password."
-        );
-      }
-
-      const passwordMatches = await verifyPassword(
-        currentPassword,
-        user.password_hash
-      );
-
-      if (!passwordMatches) {
-        await client.query("ROLLBACK");
-        transactionStarted = false;
-
-        return sendError(
-          res,
-          401,
-          "Current password is incorrect."
-        );
-      }
-
-      const newPasswordHash = await hashPassword(
-        newPassword
-      );
-
-      await client.query(
-        `
-        UPDATE public.users
-
-        SET
-          password_hash = $1,
-          must_change_password = FALSE,
-          auth_version = COALESCE(auth_version, 1) + 1,
-          updated_at = NOW()
-
-        WHERE id = $2
-          AND (
-            $3::uuid IS NULL
-            OR showroom_id = $3
-          )
-          AND status = 'active'
-        `,
-        [
-          newPasswordHash,
-          req.user.userId,
-          req.user.tenantId
-        ]
-      );
-
-      // Revoke any remaining active temporary passwords.
-      await client.query(
-        `
-        UPDATE public.temporary_password_resets
-
-        SET
-          status = 'revoked',
-          revoked_at = NOW()
-
-        WHERE user_id = $1
-          AND showroom_id = $2
-          AND status = 'active'
-        `,
-        [
-          req.user.userId,
-          user.showroom_id
-        ]
-      );
-
-      await client.query("COMMIT");
-      transactionStarted = false;
 
       return res.status(200).json({
         success: true,
@@ -793,17 +873,6 @@ router.post(
       });
 
     } catch (error) {
-      if (client && transactionStarted) {
-        try {
-          await client.query("ROLLBACK");
-        } catch (rollbackError) {
-          console.error(
-            "Password transaction rollback failed:",
-            rollbackError.message
-          );
-        }
-      }
-
       console.error(
         "Change password error:",
         error.message
@@ -814,11 +883,6 @@ router.post(
         500,
         "Unable to change password."
       );
-
-    } finally {
-      if (client) {
-        client.release();
-      }
     }
   }
 );

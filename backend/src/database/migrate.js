@@ -1,4 +1,3 @@
-
 "use strict";
 
 // ============================================
@@ -23,6 +22,16 @@ const MIGRATION_LOCK_ID = 82736491;
 const EXPECTED_MIGRATION_USER =
   "kistisheba_migrator_login";
 
+// This exact legacy pair has the same migration prefix.
+// Keep original filenames and checksums unchanged.
+// Apply these two files in deterministic lexical order.
+const LEGACY_DUPLICATE_MIGRATION_GROUPS = Object.freeze({
+  "013": Object.freeze([
+    "013_password_management.sql",
+    "013_stock_sales_permissions.sql"
+  ])
+});
+
 
 // ============================================
 // 1. SHA-256 CHECKSUM
@@ -40,19 +49,6 @@ function getChecksum(content) {
 // 2. SQL STATEMENT SCANNER
 // ============================================
 
-/**
- * Split SQL into top-level statements.
- *
- * Handles:
- * - Single quoted strings
- * - Double quoted identifiers
- * - Dollar quoted function bodies
- * - Line comments
- * - Block comments
- *
- * Semicolons inside strings, comments and
- * PL/pgSQL function bodies are ignored.
- */
 function splitSqlStatements(sql) {
   const statements = [];
 
@@ -70,10 +66,6 @@ function splitSqlStatements(sql) {
     const char = sql[index];
     const next = sql[index + 1];
 
-    // --------------------------------------
-    // Line comments
-    // --------------------------------------
-
     if (lineComment) {
       current += char;
 
@@ -84,10 +76,6 @@ function splitSqlStatements(sql) {
       index++;
       continue;
     }
-
-    // --------------------------------------
-    // Block comments, including nested blocks
-    // --------------------------------------
 
     if (blockCommentDepth > 0) {
       if (char === "/" && next === "*") {
@@ -109,10 +97,6 @@ function splitSqlStatements(sql) {
       continue;
     }
 
-    // --------------------------------------
-    // Dollar quoted strings
-    // --------------------------------------
-
     if (dollarTag !== null) {
       if (sql.startsWith(dollarTag, index)) {
         current += dollarTag;
@@ -125,10 +109,6 @@ function splitSqlStatements(sql) {
       index++;
       continue;
     }
-
-    // --------------------------------------
-    // Single quoted strings
-    // --------------------------------------
 
     if (singleQuoted) {
       current += char;
@@ -147,10 +127,6 @@ function splitSqlStatements(sql) {
       continue;
     }
 
-    // --------------------------------------
-    // Double quoted identifiers
-    // --------------------------------------
-
     if (doubleQuoted) {
       current += char;
 
@@ -168,20 +144,12 @@ function splitSqlStatements(sql) {
       continue;
     }
 
-    // --------------------------------------
-    // Start line comment
-    // --------------------------------------
-
     if (char === "-" && next === "-") {
       current += "--";
       lineComment = true;
       index += 2;
       continue;
     }
-
-    // --------------------------------------
-    // Start block comment
-    // --------------------------------------
 
     if (char === "/" && next === "*") {
       current += "/*";
@@ -190,10 +158,6 @@ function splitSqlStatements(sql) {
       continue;
     }
 
-    // --------------------------------------
-    // Start single quoted string
-    // --------------------------------------
-
     if (char === "'") {
       current += char;
       singleQuoted = true;
@@ -201,20 +165,12 @@ function splitSqlStatements(sql) {
       continue;
     }
 
-    // --------------------------------------
-    // Start double quoted identifier
-    // --------------------------------------
-
     if (char === '"') {
       current += char;
       doubleQuoted = true;
       index++;
       continue;
     }
-
-    // --------------------------------------
-    // Start dollar quoted string
-    // --------------------------------------
 
     if (char === "$") {
       const match = sql
@@ -228,10 +184,6 @@ function splitSqlStatements(sql) {
         continue;
       }
     }
-
-    // --------------------------------------
-    // Top-level statement separator
-    // --------------------------------------
 
     if (char === ";") {
       current += char;
@@ -274,7 +226,10 @@ function splitSqlStatements(sql) {
 
 function getFirstSqlKeyword(statement) {
   const cleaned = statement
-    .replace(/^\s*(?:(?:--[^\n]*(?:\n|$))|(?:\/\*[\s\S]*?\*\/)\s*)*/g, "")
+    .replace(
+      /^\s*(?:(?:--[^\n]*(?:\n|$))|(?:\/\*[\s\S]*?\*\/)\s*)*/g,
+      ""
+    )
     .trim();
 
   const match = cleaned.match(/^([a-zA-Z]+)/);
@@ -289,15 +244,6 @@ function getFirstSqlKeyword(statement) {
 // 4. VALIDATE MIGRATION TRANSACTION
 // ============================================
 
-/**
- * Migration files must have:
- *
- * BEGIN;
- * SQL statements...
- * COMMIT;
- *
- * Nested transaction commands are rejected.
- */
 function removeOuterTransaction(sql) {
   const statements = splitSqlStatements(sql);
 
@@ -385,18 +331,49 @@ function getMigrationFiles() {
     )
     .sort();
 
-  const migrationNumbers = new Set();
+  const filesByNumber = new Map();
 
   for (const file of migrationFiles) {
     const number = file.substring(0, 3);
 
-    if (migrationNumbers.has(number)) {
+    if (!filesByNumber.has(number)) {
+      filesByNumber.set(number, []);
+    }
+
+    filesByNumber.get(number).push(file);
+  }
+
+  for (const [number, groupedFiles] of filesByNumber) {
+    if (groupedFiles.length <= 1) {
+      continue;
+    }
+
+    const allowedGroup =
+      LEGACY_DUPLICATE_MIGRATION_GROUPS[number];
+
+    const actualFiles = [...groupedFiles].sort();
+
+    const expectedFiles = allowedGroup
+      ? [...allowedGroup].sort()
+      : [];
+
+    if (
+      !allowedGroup ||
+      actualFiles.length !== expectedFiles.length ||
+      actualFiles.some(
+        (file, index) => file !== expectedFiles[index]
+      )
+    ) {
       throw new Error(
-        `Duplicate migration number: ${number}`
+        `Duplicate migration number: ${number}. ` +
+        `Files: ${actualFiles.join(", ")}`
       );
     }
 
-    migrationNumbers.add(number);
+    console.warn(
+      `[MIGRATION WARNING] Legacy duplicate prefix ${number} detected. ` +
+      `Applying in deterministic order: ${actualFiles.join(" -> ")}`
+    );
   }
 
   return migrationFiles;
@@ -407,13 +384,6 @@ function getMigrationFiles() {
 // 6. VALIDATE ALL MIGRATION FILES
 // ============================================
 
-/**
- * Preflight all pending SQL files before
- * executing any migration.
- *
- * Already-applied migrations are still checked
- * for checksum consistency separately.
- */
 function readMigrationFile(file) {
   const filePath = path.join(
     MIGRATIONS_DIR,
@@ -453,11 +423,8 @@ async function createMigrationTable(client) {
   await client.query(`
     CREATE TABLE IF NOT EXISTS public.schema_migrations (
       id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-
       migration_name VARCHAR(255) NOT NULL UNIQUE,
-
       checksum CHAR(64) NOT NULL,
-
       applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
   `);
@@ -468,21 +435,15 @@ async function createMigrationTable(client) {
 // 8. GET APPLIED MIGRATION
 // ============================================
 
-async function getAppliedMigration(
-  client,
-  file
-) {
+async function getAppliedMigration(client, file) {
   const result = await client.query(
     `
     SELECT
       migration_name,
       checksum,
       applied_at
-
     FROM public.schema_migrations
-
     WHERE migration_name = $1
-
     LIMIT 1
     `,
     [file]
@@ -496,11 +457,7 @@ async function getAppliedMigration(
 // 9. APPLY ONE MIGRATION
 // ============================================
 
-async function applyMigration(
-  client,
-  file,
-  migration
-) {
+async function applyMigration(client, file, migration) {
   const {
     executableSql,
     checksum
@@ -533,10 +490,8 @@ async function applyMigration(
   await client.query("BEGIN");
 
   try {
-    // Execute migration SQL.
     await client.query(executableSql);
 
-    // Save history in the same transaction.
     await client.query(
       `
       INSERT INTO public.schema_migrations (
@@ -634,13 +589,10 @@ async function runMigrations() {
     console.log(" KISTISHEBA DATABASE MIGRATION");
     console.log("======================================");
 
-    // Dedicated migration database connection.
     client = await getMigrationClient();
 
-    // Verify database identity.
     await verifyMigrationIdentity(client);
 
-    // Acquire PostgreSQL advisory lock.
     await client.query(
       "SELECT pg_advisory_lock($1)",
       [MIGRATION_LOCK_ID]
@@ -652,7 +604,6 @@ async function runMigrations() {
       "[LOCK] Migration lock acquired."
     );
 
-    // Create migration history.
     await createMigrationTable(client);
 
     const migrationFiles = getMigrationFiles();
@@ -669,10 +620,7 @@ async function runMigrations() {
       `[INFO] Found ${migrationFiles.length} migration(s).`
     );
 
-    // --------------------------------------
-    // Preflight all migration SQL
-    // --------------------------------------
-
+    // Preflight every migration before applying any.
     const migrationData = new Map();
 
     for (const file of migrationFiles) {
@@ -693,10 +641,6 @@ async function runMigrations() {
     console.log(
       "[PREFLIGHT] Migration SQL structure validated."
     );
-
-    // --------------------------------------
-    // Apply migrations sequentially
-    // --------------------------------------
 
     let appliedCount = 0;
     let skippedCount = 0;
@@ -726,10 +670,6 @@ async function runMigrations() {
     console.log("======================================");
 
   } finally {
-    // --------------------------------------
-    // Release advisory lock
-    // --------------------------------------
-
     if (client && lockAcquired) {
       try {
         await client.query(
@@ -808,7 +748,6 @@ module.exports = {
 };
 
 
-// Run only when this file is executed directly.
 if (require.main === module) {
   main();
 }

@@ -214,7 +214,7 @@ async function verifyAndConsumeTemporaryPassword({
   let mustChangePassword = false;
 
   if (reset.purpose === "password_reset") {
-    // All Super Admin-approved resets require change.
+    // Every Super Admin-approved reset requires change.
     mustChangePassword = true;
 
   } else if (
@@ -225,7 +225,7 @@ async function verifyAndConsumeTemporaryPassword({
     mustChangePassword = true;
 
   } else {
-    // Staff and Customer can change it optionally.
+    // Staff and Customer may keep their initial password.
     mustChangePassword = false;
   }
 
@@ -233,7 +233,7 @@ async function verifyAndConsumeTemporaryPassword({
   ---------------------------------------------------
   7. CONSUME TEMPORARY PASSWORD ONCE
 
-  No expires_at condition is used.
+  No expiry condition is used.
   ---------------------------------------------------
   */
 
@@ -268,16 +268,20 @@ async function verifyAndConsumeTemporaryPassword({
 
   /*
   ---------------------------------------------------
-  8. SAVE PASSWORD HASH TO USER ACCOUNT
+  8. UPDATE USER ACCOUNT
 
-  The verified temporary password becomes the
-  current password.
+  IMPORTANT SECURITY RULE:
 
-  Staff/Customer initial password remains usable
-  unless they choose to change it.
+  Owner initial password and password reset:
+  - Temporary password is consumed.
+  - Its hash is NOT saved as permanent password.
+  - password_hash remains NULL.
+  - User must change password.
 
-  Owner initial password and all password resets
-  require a password change.
+  Staff/Customer initial password:
+  - Temporary password is consumed.
+  - Its hash becomes their permanent password.
+  - They may change it voluntarily later.
   ---------------------------------------------------
   */
 
@@ -286,9 +290,15 @@ async function verifyAndConsumeTemporaryPassword({
     UPDATE public.users
 
     SET
-      password_hash = $1,
-      must_change_password = $2,
-      auth_version = auth_version + 1,
+      password_hash = CASE
+        WHEN $1 = TRUE THEN NULL
+        ELSE $2
+      END,
+
+      must_change_password = $1,
+
+      auth_version = COALESCE(auth_version, 1) + 1,
+
       updated_at = NOW()
 
     WHERE id = $3
@@ -303,8 +313,8 @@ async function verifyAndConsumeTemporaryPassword({
       auth_version
     `,
     [
-      reset.temporary_password_hash,
       mustChangePassword,
+      reset.temporary_password_hash,
       userId,
       showroomId
     ]

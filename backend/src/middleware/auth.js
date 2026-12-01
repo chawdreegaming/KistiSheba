@@ -21,9 +21,17 @@ const ALLOWED_ROLES = new Set([
   "customer"
 ]);
 
+/*
+ * Users who must change their password can access
+ * only these authentication endpoints.
+ *
+ * Logout is allowed so users can safely leave
+ * their account before changing the password.
+ */
 const PASSWORD_CHANGE_ALLOWED_ROUTES = new Set([
   "GET /me",
-  "POST /change-password"
+  "POST /change-password",
+  "POST /logout"
 ]);
 
 function sendAuthError(res, statusCode, message, extra = {}) {
@@ -41,12 +49,6 @@ function isPasswordChangeAllowed(req) {
 }
 
 async function loadCurrentAccount(userId) {
-  /*
-   * The dedicated admin connection is used only by
-   * this trusted backend middleware to verify identity.
-   *
-   * It must never be exposed to frontend clients.
-   */
   const result = await adminQuery(
     `
     SELECT
@@ -146,8 +148,8 @@ async function authenticateToken(req, res, next) {
     }
 
     /*
-     * Read the latest account state from PostgreSQL.
-     * JWT role and tenant values are never trusted alone.
+     * Always verify the latest account state
+     * against PostgreSQL.
      */
     const user = await loadCurrentAccount(userId);
 
@@ -180,8 +182,8 @@ async function authenticateToken(req, res, next) {
       Number(user.auth_version || 1);
 
     /*
-     * Invalidate old tokens whenever the account role,
-     * showroom, or authentication version changes.
+     * Reject tokens if role, showroom or auth version
+     * has changed since the token was issued.
      */
     if (
       databaseRole !== tokenRole ||
@@ -196,7 +198,7 @@ async function authenticateToken(req, res, next) {
     }
 
     /*
-     * Super Admin does not belong to a showroom.
+     * Super Admin must not belong to a showroom.
      */
     if (tokenRole === "super_admin") {
       if (
@@ -211,7 +213,7 @@ async function authenticateToken(req, res, next) {
       }
     } else {
       /*
-       * Every showroom account must have a valid
+       * Every tenant account must have a valid
        * active membership in its own showroom.
        */
       if (!databaseTenantId || !tokenMembershipId) {
@@ -267,8 +269,8 @@ async function authenticateToken(req, res, next) {
     };
 
     /*
-     * Force users with temporary or initial passwords
-     * to change their password before accessing other APIs.
+     * Force password change before allowing access
+     * to normal application APIs.
      */
     if (
       req.user.mustChangePassword &&

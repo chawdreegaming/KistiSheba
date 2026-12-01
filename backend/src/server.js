@@ -1,7 +1,10 @@
 
 "use strict";
 
-// Load environment variables first.
+// ==========================================
+// 1. LOAD ENVIRONMENT VARIABLES
+// ==========================================
+
 require("dotenv").config();
 
 const app = require("./config/app");
@@ -15,18 +18,55 @@ const {
   validateJwtSecret
 } = require("./config/security");
 
+
+// ==========================================
+// 2. IMPORT API ROUTES
+// ==========================================
+
+const authRoutes = require("./routes/auth.routes");
+
+const activationRoutes = require("./routes/activation.routes");
+
+const showroomApplicationRoutes = require(
+  "./routes/showroom-application.routes"
+);
+
+const staffRoutes = require("./routes/staff.routes");
+
+const customerRoutes = require("./routes/customer.routes");
+
+const installmentSaleRoutes = require(
+  "./routes/installment-sale.routes"
+);
+
+
+// ==========================================
+// 3. IMPORT ERROR HANDLERS
+// ==========================================
+
+const {
+  notFoundHandler,
+  errorHandler
+} = require("./middleware/error-handler");
+
+
+// ==========================================
+// 4. SERVER CONFIGURATION
+// ==========================================
+
 const PORT = Number(process.env.PORT) || 5000;
+
 const HOST = process.env.HOST || "0.0.0.0";
 
 let server;
+
 let isShuttingDown = false;
 
-/**
- * Basic API health endpoint.
- *
- * This confirms that the server is responding.
- * It does not expose database credentials or secrets.
- */
+
+// ==========================================
+// 5. HEALTH CHECK
+// ==========================================
+
 app.get("/api/health", (req, res) => {
   res.status(200).json({
     success: true,
@@ -37,9 +77,77 @@ app.get("/api/health", (req, res) => {
   });
 });
 
-/**
- * Start the application.
- */
+
+// ==========================================
+// 6. AUTHENTICATION ROUTES
+// ==========================================
+
+// User login, current user and password changes.
+app.use("/api/auth", authRoutes);
+
+
+// ==========================================
+// 7. ACCOUNT ACTIVATION ROUTES
+// ==========================================
+
+// OTP verification and initial password setup.
+app.use("/api/activation", activationRoutes);
+
+
+// ==========================================
+// 8. SHOWROOM APPLICATION ROUTES
+// ==========================================
+
+// Public application submission.
+// Super Admin application review and approval.
+app.use(
+  "/api/showroom-applications",
+  showroomApplicationRoutes
+);
+
+
+// ==========================================
+// 9. STAFF MANAGEMENT ROUTES
+// ==========================================
+
+// Owner creates staff, manages permissions and status.
+app.use("/api/staff", staffRoutes);
+
+
+// ==========================================
+// 10. CUSTOMER MANAGEMENT ROUTES
+// ==========================================
+
+// Customer search and customer profile.
+app.use("/api/customers", customerRoutes);
+
+
+// ==========================================
+// 11. INSTALLMENT SALES ROUTES
+// ==========================================
+
+// Create installment sales.
+app.use("/api/installment-sales", installmentSaleRoutes);
+
+
+// ==========================================
+// 12. NOT FOUND HANDLER
+// ==========================================
+
+app.use(notFoundHandler);
+
+
+// ==========================================
+// 13. CENTRAL ERROR HANDLER
+// ==========================================
+
+app.use(errorHandler);
+
+
+// ==========================================
+// 14. START SERVER
+// ==========================================
+
 async function startServer() {
   try {
     // Validate JWT secret before accepting requests.
@@ -57,16 +165,49 @@ async function startServer() {
       console.log("==================================");
       console.log("KISTISHEBA BACKEND STARTED");
       console.log("==================================");
-      console.log(`Environment: ${process.env.NODE_ENV || "development"}`);
+
+      console.log(
+        `Environment: ${process.env.NODE_ENV || "development"}`
+      );
+
       console.log(`Host: ${HOST}`);
       console.log(`Port: ${PORT}`);
-      console.log(`Health: http://localhost:${PORT}/api/health`);
+
+      console.log(
+        `Health: http://localhost:${PORT}/api/health`
+      );
+
+      console.log("==================================");
+      console.log("REGISTERED API ROUTES");
+      console.log("==================================");
+
+      console.log("POST /api/auth/login");
+      console.log("GET  /api/auth/me");
+
+      console.log("POST /api/activation/request");
+      console.log("POST /api/activation/verify");
+      console.log("POST /api/activation/set-password");
+
+      console.log("POST /api/showroom-applications");
+      console.log("GET  /api/showroom-applications");
+
+      console.log("POST /api/staff");
+      console.log("GET  /api/staff");
+
+      console.log("GET  /api/customers/search");
+      console.log("GET  /api/customers/:customerId");
+
+      console.log("POST /api/installment-sales");
+
       console.log("==================================");
     });
 
     server.on("error", (error) => {
       console.error("[SERVER ERROR]", error.message);
+
       process.exitCode = 1;
+
+      shutdown("SERVER_ERROR");
     });
 
   } catch (error) {
@@ -85,9 +226,11 @@ async function startServer() {
   }
 }
 
-/**
- * Gracefully shut down the server.
- */
+
+// ==========================================
+// 15. GRACEFUL SHUTDOWN
+// ==========================================
+
 async function shutdown(signal) {
   if (isShuttingDown) {
     return;
@@ -116,9 +259,15 @@ async function shutdown(signal) {
 
   } catch (error) {
     console.error("[SHUTDOWN ERROR]", error.message);
+
     process.exitCode = 1;
   }
 }
+
+
+// ==========================================
+// 16. PROCESS SIGNAL HANDLERS
+// ==========================================
 
 process.on("SIGTERM", () => {
   shutdown("SIGTERM");
@@ -128,11 +277,21 @@ process.on("SIGINT", () => {
   shutdown("SIGINT");
 });
 
+
+// ==========================================
+// 17. UNHANDLED REJECTION
+// ==========================================
+
 process.on("unhandledRejection", (reason) => {
   console.error("[UNHANDLED REJECTION]", reason);
 
   shutdown("UNHANDLED_REJECTION");
 });
+
+
+// ==========================================
+// 18. UNCAUGHT EXCEPTION
+// ==========================================
 
 process.on("uncaughtException", (error) => {
   console.error("[UNCAUGHT EXCEPTION]", error);
@@ -143,5 +302,9 @@ process.on("uncaughtException", (error) => {
     });
 });
 
-// Start backend.
+
+// ==========================================
+// 19. START APPLICATION
+// ==========================================
+
 startServer();

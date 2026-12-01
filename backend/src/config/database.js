@@ -3,9 +3,9 @@
 
 const { Pool } = require("pg");
 
-// ==========================================
-// EXPECTED DATABASE LOGIN ROLES
-// ==========================================
+// ==================================================
+// 1. EXPECTED DATABASE LOGIN ROLES
+// ==================================================
 
 const EXPECTED_ROLES = Object.freeze({
   application: "kistisheba_app_login",
@@ -13,26 +13,47 @@ const EXPECTED_ROLES = Object.freeze({
   migration: "kistisheba_migrator_login"
 });
 
-// ==========================================
-// SSL CONFIGURATION
-// ==========================================
+// ==================================================
+// 2. DATABASE DEFINITIONS
+// ==================================================
 
-function getSSLConfig(prefix) {
-  const sslEnabled =
-    process.env[`${prefix}_DB_SSL`] === "true";
+const DATABASE_CONFIGS = Object.freeze({
+  application: {
+    name: "Application",
+    prefix: "APP",
+    connectionVariable: "APP_DATABASE_URL",
+    expectedRole: EXPECTED_ROLES.application,
+    maxConnections: 10
+  },
 
-  if (!sslEnabled) {
-    return undefined;
+  admin: {
+    name: "Super Admin",
+    prefix: "ADMIN",
+    connectionVariable: "ADMIN_DATABASE_URL",
+    expectedRole: EXPECTED_ROLES.admin,
+    maxConnections: 5
+  },
+
+  migration: {
+    name: "Migration",
+    prefix: "MIGRATION",
+    connectionVariable: "MIGRATION_DATABASE_URL",
+    expectedRole: EXPECTED_ROLES.migration,
+    maxConnections: 2
   }
+});
 
-  return {
-    rejectUnauthorized: true
-  };
-}
+// ==================================================
+// 3. LAZY DATABASE POOLS
+// ==================================================
 
-// ==========================================
-// ENVIRONMENT VALIDATION
-// ==========================================
+const databaseInstances = {
+  application: null,
+  admin: null,
+  migration: null
+};
+
+let isShuttingDown = false;
 
 function getRequiredConnectionString(variableName) {
   const value = process.env[variableName];
@@ -43,103 +64,119 @@ function getRequiredConnectionString(variableName) {
   ) {
     throw new Error(
       `${variableName} is required. ` +
-      "A dedicated PostgreSQL login URL must be configured."
+      "Configure the dedicated PostgreSQL login URL."
     );
   }
 
   return value.trim();
 }
 
-// ==========================================
-// CREATE CONNECTION POOL
-// ==========================================
+function getSSLConfig(prefix) {
+  const enabled =
+    String(process.env[`${prefix}_DB_SSL`] || "")
+      .trim()
+      .toLowerCase() === "true";
 
-function createPool({
-  name,
-  prefix,
-  connectionVariable,
-  expectedRole,
-  maxConnections
-}) {
+  if (!enabled) {
+    return undefined;
+  }
+
+  return {
+    rejectUnauthorized: true
+  };
+}
+
+function getPoolMax(prefix, fallback) {
+  const value = Number(
+    process.env[`${prefix}_DB_POOL_MAX`]
+  );
+
+  if (
+    !Number.isInteger(value) ||
+    value < 1 ||
+    value > 50
+  ) {
+    return fallback;
+  }
+
+  return value;
+}
+
+// ==================================================
+// 4. CREATE DATABASE POOL ONLY WHEN NEEDED
+// ==================================================
+
+function getDatabase(type) {
+  if (isShuttingDown) {
+    throw new Error(
+      "Database connections are shutting down."
+    );
+  }
+
+  const config = DATABASE_CONFIGS[type];
+
+  if (!config) {
+    throw new Error(
+      `Unknown database connection type: ${type}`
+    );
+  }
+
+  // Reuse an already-created pool.
+  if (databaseInstances[type]) {
+    return databaseInstances[type];
+  }
+
   const connectionString =
-    getRequiredConnectionString(connectionVariable);
+    getRequiredConnectionString(
+      config.connectionVariable
+    );
 
-  const ssl = getSSLConfig(prefix);
+  const ssl = getSSLConfig(config.prefix);
 
   const pool = new Pool({
     connectionString,
 
-    max:
-      Number(process.env[`${prefix}_DB_POOL_MAX`]) ||
-      maxConnections,
+    max: getPoolMax(
+      config.prefix,
+      config.maxConnections
+    ),
 
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 10000,
 
-    application_name: `KistiSheba-${name}`,
+    application_name: `KistiSheba-${config.name}`,
 
     ...(ssl ? { ssl } : {})
   });
 
   pool.on("connect", () => {
     console.log(
-      `[DATABASE] ${name} connection established.`
+      `[DATABASE] ${config.name} connection established.`
     );
   });
 
   pool.on("error", (error) => {
     console.error(
-      `[DATABASE] ${name} pool error:`,
+      `[DATABASE] ${config.name} pool error:`,
       error.message
     );
   });
 
-  return {
+  const instance = {
     pool,
-    expectedRole,
-    name
+    name: config.name,
+    expectedRole: config.expectedRole,
+    connectionVariable: config.connectionVariable
   };
+
+  databaseInstances[type] = instance;
+
+  return instance;
 }
 
-// ==========================================
-// 1. APPLICATION DATABASE
-// ==========================================
-
-const applicationDatabase = createPool({
-  name: "Application",
-  prefix: "APP",
-  connectionVariable: "APP_DATABASE_URL",
-  expectedRole: EXPECTED_ROLES.application,
-  maxConnections: 10
-});
-
-// ==========================================
-// 2. SUPER ADMIN DATABASE
-// ==========================================
-
-const adminDatabase = createPool({
-  name: "Super Admin",
-  prefix: "ADMIN",
-  connectionVariable: "ADMIN_DATABASE_URL",
-  expectedRole: EXPECTED_ROLES.admin,
-  maxConnections: 5
-});
-
-// ==========================================
-// 3. MIGRATION DATABASE
-// ==========================================
-
-const migrationDatabase = createPool({
-  name: "Migration",
-  prefix: "MIGRATION",
-  connectionVariable: "MIGRATION_DATABASE_URL",
-  expectedRole: EXPECTED_ROLES.migration,
-  maxConnections: 2
-});
-
-// ==========================================
-// VERIFY ACTUAL DATABASE LOGIN
-// ==========================================
+// ==================================================
+// 5. VERIFY DATABASE LOGIN ROLE
+// ==================================================
 
 async function verifyDatabaseRole(
   client,
@@ -153,7 +190,8 @@ async function verifyDatabaseRole(
       current_database() AS database_name
   `);
 
-  const actualRole = result.rows[0].session_user;
+  const actualRole =
+    result.rows[0]?.session_user;
 
   if (actualRole !== expectedRole) {
     throw new Error(
@@ -169,11 +207,13 @@ async function verifyDatabaseRole(
   };
 }
 
-// ==========================================
-// GET VERIFIED CLIENT
-// ==========================================
+// ==================================================
+// 6. GET VERIFIED DATABASE CLIENT
+// ==================================================
 
-async function getVerifiedClient(database) {
+async function getVerifiedClient(type) {
+  const database = getDatabase(type);
+
   const client = await database.pool.connect();
 
   try {
@@ -184,85 +224,104 @@ async function getVerifiedClient(database) {
     );
 
     return client;
+
   } catch (error) {
-    // Destroy a connection with an unexpected login role.
+    // Destroy unexpected or invalid connection.
     client.release(true);
     throw error;
   }
 }
 
-// ==========================================
-// SAFE QUERY HELPER
-// ==========================================
+// ==================================================
+// 7. SAFE QUERY EXECUTION
+// ==================================================
 
 async function executeQuery(
-  database,
+  type,
   sql,
   params = []
 ) {
-  const client = await getVerifiedClient(database);
+  if (
+    typeof sql !== "string" ||
+    !sql.trim()
+  ) {
+    throw new Error(
+      "A valid SQL query is required."
+    );
+  }
+
+  if (!Array.isArray(params)) {
+    throw new Error(
+      "SQL query parameters must be an array."
+    );
+  }
+
+  const client = await getVerifiedClient(type);
 
   try {
     return await client.query(sql, params);
+
   } finally {
     client.release();
   }
 }
 
-// ==========================================
-// APPLICATION DATABASE METHODS
-// ==========================================
+// ==================================================
+// 8. APPLICATION DATABASE
+// ==================================================
 
 async function query(sql, params = []) {
   return executeQuery(
-    applicationDatabase,
+    "application",
     sql,
     params
   );
 }
 
 async function getClient() {
-  return getVerifiedClient(applicationDatabase);
+  return getVerifiedClient("application");
 }
 
-// ==========================================
-// SUPER ADMIN DATABASE METHODS
-// ==========================================
+// ==================================================
+// 9. SUPER ADMIN DATABASE
+// ==================================================
 
 async function adminQuery(sql, params = []) {
   return executeQuery(
-    adminDatabase,
+    "admin",
     sql,
     params
   );
 }
 
 async function getAdminClient() {
-  return getVerifiedClient(adminDatabase);
+  return getVerifiedClient("admin");
 }
 
-// ==========================================
-// MIGRATION DATABASE METHODS
-// ==========================================
+// ==================================================
+// 10. MIGRATION DATABASE
+// ==================================================
 
 async function migrationQuery(sql, params = []) {
   return executeQuery(
-    migrationDatabase,
+    "migration",
     sql,
     params
   );
 }
 
 async function getMigrationClient() {
-  return getVerifiedClient(migrationDatabase);
+  return getVerifiedClient("migration");
 }
 
-// ==========================================
-// CONNECTION TEST
-// ==========================================
+// ==================================================
+// 11. DATABASE CONNECTION TEST
+// ==================================================
 
-async function testPoolConnection(database) {
-  const client = await getVerifiedClient(database);
+async function testPoolConnection(type) {
+  const database = getDatabase(type);
+
+  const client = await getVerifiedClient(type);
 
   try {
     const result = await client.query(`
@@ -281,65 +340,122 @@ async function testPoolConnection(database) {
       currentUser: result.rows[0].current_user,
       time: result.rows[0].current_time
     };
+
   } finally {
     client.release();
   }
 }
 
 async function testDatabaseConnection() {
-  return testPoolConnection(applicationDatabase);
+  return testPoolConnection("application");
 }
 
 async function testAdminDatabaseConnection() {
-  return testPoolConnection(adminDatabase);
+  return testPoolConnection("admin");
 }
 
 async function testMigrationDatabaseConnection() {
-  return testPoolConnection(migrationDatabase);
+  return testPoolConnection("migration");
 }
 
-// ==========================================
-// CLOSE ALL CONNECTIONS
-// ==========================================
+// ==================================================
+// 12. SAFE POOL COMPATIBILITY WRAPPERS
+// ==================================================
+
+// Existing modules that call pool.query() continue
+// to use verified database connections.
+// Raw pg Pool instances are never exported.
+
+const pool = Object.freeze({
+  query(sql, params = []) {
+    return query(sql, params);
+  },
+
+  connect() {
+    return getClient();
+  }
+});
+
+const adminPool = Object.freeze({
+  query(sql, params = []) {
+    return adminQuery(sql, params);
+  },
+
+  connect() {
+    return getAdminClient();
+  }
+});
+
+const migrationPool = Object.freeze({
+  query(sql, params = []) {
+    return migrationQuery(sql, params);
+  },
+
+  connect() {
+    return getMigrationClient();
+  }
+});
+
+// ==================================================
+// 13. CLOSE DATABASE CONNECTIONS
+// ==================================================
 
 async function closeDatabaseConnection() {
-  const databases = [
-    applicationDatabase,
-    adminDatabase,
-    migrationDatabase
-  ];
+  if (isShuttingDown) {
+    return;
+  }
 
-  await Promise.all(
-    databases.map(({ pool }) => pool.end())
+  isShuttingDown = true;
+
+  const pools = Object.values(databaseInstances)
+    .filter(Boolean)
+    .map((database) => database.pool);
+
+  const results = await Promise.allSettled(
+    pools.map((databasePool) => databasePool.end())
   );
 
+  const failures = results.filter(
+    (result) => result.status === "rejected"
+  );
+
+  if (failures.length > 0) {
+    console.error(
+      "[DATABASE] Some connections could not close:",
+      failures.length
+    );
+
+    throw new Error(
+      "One or more database pools failed to close."
+    );
+  }
+
   console.log(
-    "[DATABASE] All connections closed."
+    "[DATABASE] All initialized connections closed."
   );
 }
 
-// ==========================================
-// EXPORTS
-// ==========================================
+// ==================================================
+// 14. EXPORTS
+// ==================================================
 
 module.exports = {
-  // Expected role names
   EXPECTED_ROLES,
 
   // Application
-  pool: applicationDatabase.pool,
+  pool,
   query,
   getClient,
   testDatabaseConnection,
 
   // Super Admin
-  adminPool: adminDatabase.pool,
+  adminPool,
   adminQuery,
   getAdminClient,
   testAdminDatabaseConnection,
 
   // Migration
-  migrationPool: migrationDatabase.pool,
+  migrationPool,
   migrationQuery,
   getMigrationClient,
   testMigrationDatabaseConnection,

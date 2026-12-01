@@ -1,0 +1,813 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#10132f">
+<title>Activate Account | KistiSheba</title>
+
+<style>
+:root{
+  --navy:#10132f;
+  --purple:#7657e8;
+  --purple2:#9673f5;
+  --text:#22233b;
+  --muted:#777b91;
+  --border:#e7e7f0;
+  --bg:#f5f5fb;
+  --success:#16875b;
+  --danger:#d94c65;
+}
+*{box-sizing:border-box}
+body{
+  margin:0;
+  min-height:100vh;
+  padding:20px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  font-family:Arial,Helvetica,sans-serif;
+  background:var(--bg);
+  color:var(--text);
+}
+.container{
+  width:100%;
+  max-width:480px;
+  background:#fff;
+  border-radius:23px;
+  padding:38px;
+  box-shadow:0 20px 65px rgba(24,20,65,.12);
+}
+.logo{
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  gap:11px;
+  font-size:22px;
+  font-weight:800;
+  color:var(--navy);
+  margin-bottom:31px;
+}
+.logo-mark{
+  width:43px;
+  height:43px;
+  border-radius:13px;
+  display:grid;
+  place-items:center;
+  color:#fff;
+  background:linear-gradient(135deg,#a98aff,#6749db);
+  box-shadow:0 7px 18px rgba(104,76,213,.25);
+}
+.icon-circle{
+  width:72px;
+  height:72px;
+  margin:0 auto 20px;
+  border-radius:23px;
+  display:grid;
+  place-items:center;
+  font-size:30px;
+  color:var(--purple);
+  background:#f1edff;
+}
+h1{
+  text-align:center;
+  font-size:26px;
+  color:var(--navy);
+  margin:0 0 10px;
+}
+.subtitle{
+  text-align:center;
+  color:var(--muted);
+  font-size:13px;
+  line-height:1.7;
+  margin:0 auto 29px;
+}
+.steps{
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:9px;
+  margin-bottom:30px;
+}
+.step{
+  display:flex;
+  align-items:center;
+  gap:6px;
+  color:#999bad;
+  font-size:11px;
+  font-weight:700;
+}
+.step-number{
+  width:25px;
+  height:25px;
+  border-radius:50%;
+  display:grid;
+  place-items:center;
+  background:#eeeeF5;
+}
+.step.active{color:var(--purple)}
+.step.active .step-number{
+  color:#fff;
+  background:var(--purple);
+}
+.step.done{color:var(--success)}
+.step.done .step-number{
+  color:#fff;
+  background:var(--success);
+}
+.step-line{
+  width:28px;
+  height:2px;
+  background:#e8e7ef;
+}
+.form-step{display:none}
+.form-step.active{display:block}
+.field{margin-bottom:18px}
+label{
+  display:block;
+  font-size:13px;
+  font-weight:700;
+  color:#36374c;
+  margin-bottom:9px;
+}
+input{
+  width:100%;
+  height:51px;
+  border:1px solid var(--border);
+  border-radius:11px;
+  outline:none;
+  padding:0 14px;
+  font-size:14px;
+  color:var(--text);
+  background:#fff;
+  transition:.2s;
+}
+input:focus{
+  border-color:var(--purple);
+  box-shadow:0 0 0 3px rgba(118,87,232,.10);
+}
+.otp-input{
+  text-align:center;
+  font-size:24px;
+  font-weight:800;
+  letter-spacing:10px;
+  padding-left:23px;
+}
+.password-wrap{position:relative}
+.password-wrap input{padding-right:65px}
+.show-btn{
+  position:absolute;
+  right:10px;
+  top:50%;
+  transform:translateY(-50%);
+  border:0;
+  background:none;
+  color:var(--purple);
+  font-size:11px;
+  font-weight:800;
+  cursor:pointer;
+}
+.hint{
+  font-size:11px;
+  color:var(--muted);
+  line-height:1.6;
+  margin-top:7px;
+}
+.primary-btn{
+  width:100%;
+  height:51px;
+  border:0;
+  border-radius:11px;
+  color:#fff;
+  font-size:14px;
+  font-weight:800;
+  cursor:pointer;
+  background:linear-gradient(100deg,#6044d5,#9270f5);
+  box-shadow:0 8px 20px rgba(104,76,213,.2);
+  transition:.2s;
+}
+.primary-btn:hover{filter:brightness(1.05)}
+.secondary-btn{
+  width:100%;
+  height:48px;
+  margin-top:11px;
+  border:1px solid var(--border);
+  border-radius:11px;
+  background:#fff;
+  color:var(--muted);
+  font-size:13px;
+  font-weight:700;
+  cursor:pointer;
+}
+.secondary-btn:hover{
+  border-color:var(--purple);
+  color:var(--purple);
+}
+.otp-actions{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  margin:14px 0 22px;
+  font-size:12px;
+  color:var(--muted);
+}
+.text-btn{
+  border:0;
+  background:none;
+  color:var(--purple);
+  font-size:12px;
+  font-weight:800;
+  cursor:pointer;
+}
+.text-btn:disabled{
+  color:#a8a6b7;
+  cursor:not-allowed;
+}
+.notice{
+  padding:12px 13px;
+  border-radius:10px;
+  background:#f3f0ff;
+  color:#58449c;
+  font-size:11px;
+  line-height:1.7;
+  margin-bottom:18px;
+}
+.message{
+  display:none;
+  margin-top:16px;
+  padding:12px 13px;
+  border-radius:10px;
+  font-size:12px;
+  line-height:1.6;
+}
+.message.error{
+  display:block;
+  background:#fff0f2;
+  color:var(--danger);
+}
+.message.success{
+  display:block;
+  background:#eaf8f1;
+  color:var(--success);
+}
+.success-panel{
+  display:none;
+  text-align:center;
+}
+.success-icon{
+  width:75px;
+  height:75px;
+  margin:0 auto 20px;
+  border-radius:50%;
+  display:grid;
+  place-items:center;
+  background:#e7f8ef;
+  color:var(--success);
+  font-size:35px;
+}
+.success-panel p{
+  color:var(--muted);
+  font-size:13px;
+  line-height:1.8;
+  margin-bottom:25px;
+}
+.footer{
+  text-align:center;
+  margin-top:25px;
+  color:var(--muted);
+  font-size:12px;
+}
+.footer a{
+  color:var(--purple);
+  text-decoration:none;
+  font-weight:800;
+}
+@media(max-width:480px){
+  body{padding:13px}
+  .container{padding:29px 21px;border-radius:19px}
+  h1{font-size:23px}
+  .logo{margin-bottom:25px}
+  .step{font-size:10px}
+  .step-line{width:17px}
+}
+</style>
+</head>
+
+<body>
+<main class="container">
+
+  <div class="logo">
+    <div class="logo-mark">K</div>
+    <span>KistiSheba</span>
+  </div>
+
+  <div class="icon-circle" id="mainIcon">✉</div>
+
+  <h1 id="mainTitle">Activate Your Account</h1>
+
+  <p class="subtitle" id="mainSubtitle">
+    Verify your email address and create a secure password
+    to activate your KistiSheba account.
+  </p>
+
+  <div class="steps" id="steps">
+    <div class="step active" id="step1">
+      <span class="step-number">1</span>
+      <span>Verify ID</span>
+    </div>
+    <div class="step-line"></div>
+    <div class="step" id="step2">
+      <span class="step-number">2</span>
+      <span>Email OTP</span>
+    </div>
+    <div class="step-line"></div>
+    <div class="step" id="step3">
+      <span class="step-number">3</span>
+      <span>Password</span>
+    </div>
+  </div>
+
+  <!-- STEP 1 -->
+  <section class="form-step active" id="formStep1">
+    <form id="requestForm">
+      <div class="field">
+        <label for="userId">Your User ID</label>
+        <input
+          type="text"
+          id="userId"
+          placeholder="Enter your KistiSheba User ID"
+          autocomplete="username"
+          maxlength="50"
+          required
+        >
+      </div>
+
+      <div class="field">
+        <label for="email">Registered Email Address</label>
+        <input
+          type="email"
+          id="email"
+          placeholder="Enter your registered email"
+          autocomplete="email"
+          maxlength="254"
+          required
+        >
+      </div>
+
+      <div class="notice">
+        Your User ID is provided by KistiSheba after your
+        showroom application is approved. Staff and customers
+        will also receive their assigned User ID.
+      </div>
+
+      <button class="primary-btn" type="submit">
+        Send Verification Code →
+      </button>
+    </form>
+  </section>
+
+  <!-- STEP 2 -->
+  <section class="form-step" id="formStep2">
+    <div class="notice">
+      Enter the 6-digit verification code sent to your
+      registered email address.
+    </div>
+
+    <form id="verifyForm">
+      <div class="field">
+        <label for="otp">6-Digit Email OTP</label>
+        <input
+          class="otp-input"
+          type="text"
+          id="otp"
+          placeholder="000000"
+          inputmode="numeric"
+          autocomplete="one-time-code"
+          maxlength="6"
+          pattern="[0-9]{6}"
+          required
+        >
+      </div>
+
+      <div class="otp-actions">
+        <span id="timer">Code expires in 10:00</span>
+        <button class="text-btn" type="button" id="resendBtn" disabled>
+          Resend OTP
+        </button>
+      </div>
+
+      <button class="primary-btn" type="submit">
+        Verify Email →
+      </button>
+
+      <button class="secondary-btn" type="button" id="backToRequest">
+        Change User ID / Email
+      </button>
+    </form>
+  </section>
+
+  <!-- STEP 3 -->
+  <section class="form-step" id="formStep3">
+    <form id="passwordForm">
+      <div class="field">
+        <label for="newPassword">Create Password</label>
+        <div class="password-wrap">
+          <input
+            type="password"
+            id="newPassword"
+            placeholder="Minimum 8 characters"
+            autocomplete="new-password"
+            minlength="8"
+            maxlength="72"
+            required
+          >
+          <button class="show-btn" type="button" data-target="newPassword">SHOW</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="confirmPassword">Confirm Password</label>
+        <div class="password-wrap">
+          <input
+            type="password"
+            id="confirmPassword"
+            placeholder="Enter your password again"
+            autocomplete="new-password"
+            minlength="8"
+            maxlength="72"
+            required
+          >
+          <button class="show-btn" type="button" data-target="confirmPassword">SHOW</button>
+        </div>
+      </div>
+
+      <div class="notice">
+        Use at least 8 characters. Choose a password that
+        you do not use on other websites.
+      </div>
+
+      <button class="primary-btn" type="submit">
+        Activate Account →
+      </button>
+    </form>
+  </section>
+
+  <!-- SUCCESS -->
+  <section class="success-panel" id="successPanel">
+    <div class="success-icon">✓</div>
+    <h1>Account Activated!</h1>
+    <p>
+      Your password has been created successfully.
+      You can now sign in to your KistiSheba account.
+    </p>
+    <a href="login.html">
+      <button class="primary-btn" type="button">Go to Login →</button>
+    </a>
+  </section>
+
+  <div class="message" id="message" role="status" aria-live="polite"></div>
+
+  <div class="footer" id="footer">
+    Already activated?
+    <a href="login.html">Sign In</a>
+  </div>
+
+</main>
+
+<script>
+"use strict";
+
+/*
+  FRONTEND DEMO ONLY
+
+  API integration is intentionally not enabled yet.
+  Never store OTP, password, activation grant or authentication
+  secrets in LocalStorage or SessionStorage.
+*/
+
+const API_BASE_URL = ""; // Set later when the backend is deployed.
+
+const state = {
+  step: 1,
+  userId: "",
+  email: "",
+  expiresAt: null,
+  timerInterval: null,
+  activationGrant: null
+};
+
+const $ = (id) => document.getElementById(id);
+
+const message = $("message");
+
+function showMessage(text, type = "error") {
+  message.textContent = text;
+  message.className = "message " + type;
+}
+
+function clearMessage() {
+  message.textContent = "";
+  message.className = "message";
+}
+
+function setStep(step) {
+  state.step = step;
+
+  document.querySelectorAll(".form-step").forEach(section => {
+    section.classList.remove("active");
+  });
+
+  $("formStep" + step).classList.add("active");
+
+  for (let i = 1; i <= 3; i++) {
+    const item = $("step" + i);
+    item.classList.remove("active", "done");
+
+    if (i < step) item.classList.add("done");
+    if (i === step) item.classList.add("active");
+  }
+
+  const titles = {
+    1: ["✉", "Activate Your Account", "Enter your User ID and registered email."],
+    2: ["#", "Verify Your Email", "Enter the verification code sent to your email."],
+    3: ["🔐", "Create Your Password", "Set a secure password for your account."]
+  };
+
+  $("mainIcon").textContent = titles[step][0];
+  $("mainTitle").textContent = titles[step][1];
+  $("mainSubtitle").textContent = titles[step][2];
+
+  clearMessage();
+}
+
+function stopTimer() {
+  if (state.timerInterval) {
+    clearInterval(state.timerInterval);
+    state.timerInterval = null;
+  }
+}
+
+function startTimer() {
+  stopTimer();
+
+  state.expiresAt = Date.now() + (10 * 60 * 1000);
+
+  function updateTimer() {
+    const remaining = Math.max(
+      0,
+      Math.ceil((state.expiresAt - Date.now()) / 1000)
+    );
+
+    const minutes = Math.floor(remaining / 60);
+    const seconds = remaining % 60;
+
+    $("timer").textContent =
+      "Code expires in " +
+      String(minutes).padStart(2, "0") +
+      ":" +
+      String(seconds).padStart(2, "0");
+
+    if (remaining <= 0) {
+      stopTimer();
+      $("timer").textContent = "Code expired";
+      $("resendBtn").disabled = false;
+      showMessage("Your verification code has expired. Request a new code.");
+    }
+  }
+
+  updateTimer();
+  state.timerInterval = setInterval(updateTimer, 1000);
+}
+
+function startResendCooldown() {
+  let seconds = 60;
+  const button = $("resendBtn");
+
+  button.disabled = true;
+
+  const interval = setInterval(() => {
+    seconds--;
+
+    if (seconds <= 0) {
+      clearInterval(interval);
+      button.disabled = false;
+      button.textContent = "Resend OTP";
+    } else {
+      button.textContent = "Resend (" + seconds + "s)";
+    }
+  }, 1000);
+}
+
+async function apiRequest(path, payload) {
+  if (!API_BASE_URL) {
+    throw new Error("BACKEND_NOT_CONNECTED");
+  }
+
+  const response = await fetch(API_BASE_URL + path, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify(payload),
+    credentials: "omit"
+  });
+
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    throw new Error(data.message || "Request failed. Please try again.");
+  }
+
+  return data;
+}
+
+/* STEP 1: REQUEST EMAIL OTP */
+$("requestForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  clearMessage();
+
+  const userId = $("userId").value.trim();
+  const email = $("email").value.trim();
+
+  if (!userId || !email) {
+    showMessage("Please enter your User ID and email.");
+    return;
+  }
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    showMessage("Please enter a valid email address.");
+    return;
+  }
+
+  state.userId = userId;
+  state.email = email;
+
+  try {
+    await apiRequest("/api/activation/request", {
+      userCode: state.userId,
+      email: state.email,
+      purpose: "initial_activation"
+    });
+
+    setStep(2);
+    startTimer();
+    startResendCooldown();
+    $("otp").focus();
+
+    showMessage("If the account details are valid, a verification code has been sent.", "success");
+  } catch (error) {
+    if (error.message === "BACKEND_NOT_CONNECTED") {
+      showMessage("Backend is not connected yet. Email OTP sending will work after API integration.");
+    } else {
+      showMessage(error.message);
+    }
+  }
+});
+
+/* STEP 2: VERIFY EMAIL OTP */
+$("verifyForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  clearMessage();
+
+  const otp = $("otp").value.trim();
+
+  if (!/^[0-9]{6}$/.test(otp)) {
+    showMessage("Please enter a valid 6-digit OTP.");
+    return;
+  }
+
+  if (state.expiresAt && Date.now() >= state.expiresAt) {
+    showMessage("OTP has expired. Please request a new code.");
+    return;
+  }
+
+  try {
+    const data = await apiRequest("/api/activation/verify", {
+      userCode: state.userId,
+      purpose: "initial_activation",
+      code: otp
+    });
+
+    if (!data.activationGrant) {
+      throw new Error("Verification response is incomplete.");
+    }
+
+    state.activationGrant = data.activationGrant;
+
+    stopTimer();
+    setStep(3);
+    $("newPassword").focus();
+
+    showMessage("Email verified successfully.", "success");
+  } catch (error) {
+    if (error.message === "BACKEND_NOT_CONNECTED") {
+      showMessage("Backend is not connected yet. OTP verification will work after API integration.");
+    } else {
+      showMessage(error.message);
+    }
+  }
+});
+
+/* RESEND OTP */
+$("resendBtn").addEventListener("click", async () => {
+  clearMessage();
+
+  try {
+    await apiRequest("/api/activation/request", {
+      userCode: state.userId,
+      email: state.email,
+      purpose: "initial_activation"
+    });
+
+    startTimer();
+    startResendCooldown();
+    $("otp").value = "";
+
+    showMessage("If the account details are valid, a new code has been sent.", "success");
+  } catch (error) {
+    if (error.message === "BACKEND_NOT_CONNECTED") {
+      showMessage("Backend is not connected yet. Resend will work after API integration.");
+    } else {
+      showMessage(error.message);
+    }
+  }
+});
+
+/* BACK TO STEP 1 */
+$("backToRequest").addEventListener("click", () => {
+  stopTimer();
+  setStep(1);
+});
+
+/* SHOW/HIDE PASSWORD */
+document.querySelectorAll(".show-btn").forEach(button => {
+  button.addEventListener("click", () => {
+    const input = $(button.dataset.target);
+    const show = input.type === "password";
+
+    input.type = show ? "text" : "password";
+    button.textContent = show ? "HIDE" : "SHOW";
+  });
+});
+
+/* STEP 3: SET PASSWORD */
+$("passwordForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  clearMessage();
+
+  const password = $("newPassword").value;
+  const confirm = $("confirmPassword").value;
+
+  if (password.length < 8) {
+    showMessage("Password must contain at least 8 characters.");
+    return;
+  }
+
+  if (new TextEncoder().encode(password).length > 72) {
+    showMessage("Password is too long. Maximum size is 72 UTF-8 bytes.");
+    return;
+  }
+
+  if (password !== confirm) {
+    showMessage("Passwords do not match.");
+    return;
+  }
+
+  if (!state.activationGrant) {
+    showMessage("Please verify your email before creating a password.");
+    return;
+  }
+
+  try {
+    await apiRequest("/api/activation/set-password", {
+      activationGrant: state.activationGrant,
+      password: password
+    });
+
+    state.activationGrant = null;
+    $("steps").style.display = "none";
+    $("formStep3").style.display = "none";
+    $("successPanel").style.display = "block";
+    $("mainIcon").style.display = "none";
+    $("mainTitle").style.display = "none";
+    $("mainSubtitle").style.display = "none";
+    $("footer").style.display = "none";
+
+    clearMessage();
+  } catch (error) {
+    if (error.message === "BACKEND_NOT_CONNECTED") {
+      showMessage("Backend is not connected yet. Password activation will work after API integration.");
+    } else {
+      showMessage(error.message);
+    }
+  }
+});
+
+$("otp").addEventListener("input", () => {
+  $("otp").value = $("otp").value.replace(/\D/g, "").slice(0, 6);
+});
+</script>
+
+</body>
+</html>

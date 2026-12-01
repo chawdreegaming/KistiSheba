@@ -7,35 +7,85 @@ const {
   hashPassword
 } = require("../utils/password");
 
-const TEMPORARY_PASSWORD_EXPIRY_MINUTES = 15;
+/*
+=====================================================
+KISTISHEBA
+PASSWORD MANAGEMENT SERVICE
+=====================================================
 
-/**
- * Generate a cryptographically secure temporary password.
- * Plain password is returned only once.
- */
+RULES:
+
+1. Super Admin:
+   - Owner-এর initial password তৈরি করতে পারবে।
+   - Owner, Staff ও Customer-এর password reset
+     করতে পারবে।
+   - Password reset request অনুমোদনের পর
+     নতুন temporary password তৈরি করবে।
+
+2. Showroom Owner:
+   - নিজের Showroom-এর Staff-এর initial password
+     তৈরি করতে পারবে।
+   - নিজের Showroom-এর Customer-এর initial password
+     তৈরি করতে পারবে।
+   - Forgot Password reset করতে পারবে না।
+
+3. Temporary Password:
+   - সময়ের ভিত্তিতে expire হবে না।
+   - প্রথম সফল Login পর্যন্ত কার্যকর থাকবে।
+   - প্রথম সফল Login-এর পর একবারই ব্যবহারযোগ্য।
+   - Plain password শুধু একবার ফেরত দেওয়া হবে।
+
+4. Password:
+   - Database-এ শুধু bcrypt hash থাকবে।
+   - Plain password কোনো Log-এ রাখা যাবে না।
+=====================================================
+*/
+
+const VALID_PURPOSES = [
+  "initial_password",
+  "password_reset"
+];
+
+/*
+=====================================================
+GENERATE TEMPORARY PASSWORD
+=====================================================
+*/
+
 function generateTemporaryPassword() {
   return crypto
     .randomBytes(18)
     .toString("base64url");
 }
 
-/**
- * Create a temporary password.
- *
- * SECURITY RULE:
- * Only Super Admin can create temporary passwords.
- * Target account must be a Showroom Owner.
- *
- * This function must run inside a trusted database
- * transaction using the verified Super Admin connection.
- */
+/*
+=====================================================
+CREATE TEMPORARY PASSWORD
+=====================================================
+
+This function must run inside a trusted transaction.
+
+Super Admin:
+- initial_password => Owner only
+- password_reset   => Owner, Staff, Customer
+
+Owner:
+- initial_password => Staff, Customer only
+- password_reset   => Not allowed
+
+showroomId must come from trusted server-side
+identity for Owner operations.
+=====================================================
+*/
+
 async function createTemporaryPassword({
   client,
   targetUserId,
   showroomId,
   createdBy,
   createdByShowroomId = null,
-  purpose = "password_reset"
+  creatorRole,
+  purpose = "initial_password"
 }) {
   if (!client || typeof client.query !== "function") {
     throw new Error(
@@ -49,17 +99,24 @@ async function createTemporaryPassword({
     );
   }
 
-  if (
-    !["initial_password", "password_reset"].includes(
-      purpose
-    )
-  ) {
+  if (!["super_admin", "owner"].includes(creatorRole)) {
+    throw new Error(
+      "Invalid password creator role."
+    );
+  }
+
+  if (!VALID_PURPOSES.includes(purpose)) {
     throw new Error(
       "Invalid temporary password purpose."
     );
   }
 
-  // Verify Super Admin identity from the database.
+  /*
+  ---------------------------------------------------
+  1. VERIFY CREATOR FROM DATABASE
+  ---------------------------------------------------
+  */
+
   const creatorResult = await client.query(
     `
     SELECT
@@ -79,24 +136,51 @@ async function createTemporaryPassword({
 
   if (creatorResult.rowCount !== 1) {
     throw new Error(
-      "Super Admin account was not found."
+      "Password creator account was not found."
     );
   }
 
   const creator = creatorResult.rows[0];
 
   if (
-    creator.account_type !== "super_admin" ||
-    creator.showroom_id !== null ||
-    createdByShowroomId !== null ||
-    creator.status !== "active"
+    creator.status !== "active" ||
+    creator.account_type !== creatorRole
   ) {
     throw new Error(
-      "Only an active Super Admin can create temporary passwords."
+      "Password creator is not authorized."
     );
   }
 
-  // Lock and verify the target Showroom Owner.
+  if (
+    creatorRole === "super_admin" &&
+    (
+      creator.showroom_id !== null ||
+      createdByShowroomId !== null
+    )
+  ) {
+    throw new Error(
+      "Invalid Super Admin identity."
+    );
+  }
+
+  if (
+    creatorRole === "owner" &&
+    (
+      !creator.showroom_id ||
+      creator.showroom_id !== createdByShowroomId
+    )
+  ) {
+    throw new Error(
+      "Owner showroom identity mismatch."
+    );
+  }
+
+  /*
+  ---------------------------------------------------
+  2. VERIFY TARGET ACCOUNT
+  ---------------------------------------------------
+  */
+
   const targetResult = await client.query(
     `
     SELECT
@@ -124,42 +208,101 @@ async function createTemporaryPassword({
     );
   }
 
-  const targetUser = targetResult.rows[0];
+  const target = targetResult.rows[0];
 
-  if (targetUser.account_type !== "owner") {
+  if (target.status !== "active") {
     throw new Error(
-      "Temporary password can only be created for a Showroom Owner."
+      "Inactive accounts cannot receive temporary passwords."
     );
   }
 
-  if (targetUser.status !== "active") {
+  if (
+    !["owner", "staff", "customer"].includes(
+      target.account_type
+    )
+  ) {
     throw new Error(
-      "Inactive Showroom Owner cannot receive a temporary password."
+      "Invalid target account type."
     );
   }
 
-  // Generate a new temporary password.
+  /*
+  ---------------------------------------------------
+  3. APPLY ROLE RULES
+  ---------------------------------------------------
+  */
+
+  if (creatorRole === "super_admin") {
+    if (
+      purpose === "initial_password" &&
+      target.account_type !== "owner"
+    ) {
+      throw new Error(
+        "Super Admin can create initial passwords only for Owners."
+      );
+    }
+
+    if (
+      purpose === "password_reset" &&
+      !["owner", "staff", "customer"].includes(
+        target.account_type
+      )
+    ) {
+      throw new Error(
+        "Invalid account for password reset."
+      );
+    }
+  }
+
+  if (creatorRole === "owner") {
+    if (purpose !== "initial_password") {
+      throw new Error(
+        "Owner cannot reset forgotten passwords."
+      );
+    }
+
+    if (
+      !["staff", "customer"].includes(
+        target.account_type
+      )
+    ) {
+      throw new Error(
+        "Owner can create initial passwords only for Staff and Customers."
+      );
+    }
+
+    if (target.showroom_id !== creator.showroom_id) {
+      throw new Error(
+        "Owner cannot manage another showroom account."
+      );
+    }
+  }
+
+  /*
+  ---------------------------------------------------
+  4. GENERATE PASSWORD
+  ---------------------------------------------------
+  */
+
   const temporaryPassword =
     generateTemporaryPassword();
 
-  // Store only its bcrypt hash.
   const temporaryPasswordHash =
     await hashPassword(temporaryPassword);
 
-  // Revoke all previous active temporary passwords.
+  /*
+  ---------------------------------------------------
+  5. REVOKE PREVIOUS ACTIVE TEMPORARY PASSWORDS
+  ---------------------------------------------------
+  */
+
   await client.query(
     `
     UPDATE public.temporary_password_resets
 
     SET
-      status = CASE
-        WHEN expires_at <= NOW() THEN 'expired'
-        ELSE 'revoked'
-      END,
-      revoked_at = CASE
-        WHEN expires_at > NOW() THEN NOW()
-        ELSE revoked_at
-      END
+      status = 'revoked',
+      revoked_at = NOW()
 
     WHERE user_id = $1
       AND showroom_id = $2
@@ -171,7 +314,61 @@ async function createTemporaryPassword({
     ]
   );
 
-  // Create a new temporary password record.
+  /*
+  ---------------------------------------------------
+  6. INVALIDATE OLD PERMANENT PASSWORD
+
+  Important:
+  A password reset must not allow the old
+  permanent password to remain usable.
+  ---------------------------------------------------
+  */
+
+  const mustChangePassword =
+    purpose === "password_reset" ||
+    (
+      purpose === "initial_password" &&
+      target.account_type === "owner"
+    );
+
+  const updateUserResult = await client.query(
+    `
+    UPDATE public.users
+
+    SET
+      password_hash = NULL,
+      must_change_password = $1,
+      auth_version = auth_version + 1,
+      updated_at = NOW()
+
+    WHERE id = $2
+      AND showroom_id = $3
+      AND status = 'active'
+
+    RETURNING id
+    `,
+    [
+      mustChangePassword,
+      targetUserId,
+      showroomId
+    ]
+  );
+
+  if (updateUserResult.rowCount !== 1) {
+    throw new Error(
+      "Unable to prepare target account for temporary password."
+    );
+  }
+
+  /*
+  ---------------------------------------------------
+  7. CREATE TEMPORARY PASSWORD RECORD
+
+  expires_at will be NULL.
+  Migration 013 must be updated to allow this.
+  ---------------------------------------------------
+  */
+
   const resetResult = await client.query(
     `
     INSERT INTO public.temporary_password_resets (
@@ -188,11 +385,11 @@ async function createTemporaryPassword({
       $1,
       $2,
       $3,
-      NULL,
       $4,
       $5,
+      $6,
       'active',
-      NOW() + ($6 * INTERVAL '1 minute')
+      NULL
     )
     RETURNING
       id,
@@ -206,64 +403,38 @@ async function createTemporaryPassword({
       targetUserId,
       showroomId,
       createdBy,
+      createdByShowroomId,
       temporaryPasswordHash,
-      purpose,
-      TEMPORARY_PASSWORD_EXPIRY_MINUTES
+      purpose
     ]
   );
 
   if (resetResult.rowCount !== 1) {
     throw new Error(
-      "Unable to create temporary password."
+      "Unable to create temporary password record."
     );
   }
 
-  // Force the owner to change the temporary password.
-  const updateUserResult = await client.query(
-    `
-    UPDATE public.users
+  const reset = resetResult.rows[0];
 
-    SET
-      must_change_password = TRUE,
-      auth_version = auth_version + 1,
-      updated_at = NOW()
+  /*
+  ---------------------------------------------------
+  8. RETURN PASSWORD ONCE
+  ---------------------------------------------------
+  */
 
-    WHERE id = $1
-      AND showroom_id = $2
-      AND account_type = 'owner'
-
-    RETURNING id
-    `,
-    [
-      targetUserId,
-      showroomId
-    ]
-  );
-
-  if (updateUserResult.rowCount !== 1) {
-    throw new Error(
-      "Unable to update the Showroom Owner account."
-    );
-  }
-
-  const resetRecord = resetResult.rows[0];
-
-  // Return the plain password once to the authorized
-  // Super Admin route. Never log or persist this value.
   return {
-    resetId: resetRecord.id,
-    userId: resetRecord.user_id,
-    showroomId: resetRecord.showroom_id,
-    purpose: resetRecord.purpose,
-    expiresAt: resetRecord.expires_at,
+    resetId: reset.id,
+    userId: reset.user_id,
+    showroomId: reset.showroom_id,
+    purpose: reset.purpose,
+    expiresAt: null,
     temporaryPassword,
-    expiresInMinutes:
-      TEMPORARY_PASSWORD_EXPIRY_MINUTES
+    mustChangeAfterLogin: mustChangePassword
   };
 }
 
 module.exports = {
   createTemporaryPassword,
-  generateTemporaryPassword,
-  TEMPORARY_PASSWORD_EXPIRY_MINUTES
+  generateTemporaryPassword
 };

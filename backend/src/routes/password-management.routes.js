@@ -3,21 +3,10 @@
 
 const express = require("express");
 
-const {
-  getAdminClient
-} = require("../config/database");
-
-const {
-  authenticateToken
-} = require("../middleware/auth");
-
-const {
-  withTenantTransaction
-} = require("../database/tenant-transaction");
-
-const {
-  createTemporaryPassword
-} = require("../services/password-management.service");
+const { getAdminClient } = require("../config/database");
+const { authenticateToken } = require("../middleware/auth");
+const { withTenantTransaction } = require("../database/tenant-transaction");
+const { createTemporaryPassword } = require("../services/password-management.service");
 
 const router = express.Router();
 
@@ -51,18 +40,13 @@ function validUUID(value) {
   );
 }
 
-function readPurpose(
-  body,
-  defaultValue = "initial_password"
-) {
+function readPurpose(body, defaultValue = "initial_password") {
   const purpose =
     typeof body?.purpose === "string"
       ? body.purpose.trim()
       : defaultValue;
 
-  return VALID_PURPOSES.has(purpose)
-    ? purpose
-    : null;
+  return VALID_PURPOSES.has(purpose) ? purpose : null;
 }
 
 function requireSuperAdmin(req, res) {
@@ -92,8 +76,7 @@ function sendTemporaryPassword(res, result) {
       password: result.temporaryPassword,
       purpose: result.purpose,
       expiresAt: null,
-      mustChangeAfterLogin:
-        result.mustChangeAfterLogin
+      mustChangeAfterLogin: result.mustChangeAfterLogin
     }
   });
 }
@@ -195,21 +178,13 @@ async function createRequestAuditLog({
 1. SUPER ADMIN: LIST PASSWORD RESET REQUESTS
 =====================================================
 
-GET /api/password-management/requests
-
-Optional query:
-?status=pending
+GET /api/password-management/requests?status=pending
 
 Supported:
-pending
-approved
-rejected
-completed
-cancelled
+pending, approved, rejected, completed, cancelled
 
 Phone number is masked.
-Password hashes and sensitive information
-are never returned.
+Password hashes are never returned.
 =====================================================
 */
 
@@ -227,16 +202,14 @@ router.get(
         : "pending";
 
     if (!VALID_REQUEST_STATUSES.has(status)) {
-      return sendError(
-        res,
-        400,
-        "Invalid request status."
-      );
+      return sendError(res, 400, "Invalid request status.");
     }
 
-    const client = await getAdminClient();
+    let client;
 
     try {
+      client = await getAdminClient();
+
       const result = await client.query(
         `
         SELECT
@@ -279,7 +252,6 @@ router.get(
         WHERE pr.status = $1
 
         ORDER BY pr.created_at ASC
-
         LIMIT 200
         `,
         [status]
@@ -305,7 +277,7 @@ router.get(
       );
 
     } finally {
-      client.release();
+      if (client) client.release();
     }
   }
 );
@@ -318,9 +290,7 @@ router.get(
 PATCH /api/password-management/requests/:requestId/review
 
 Approve:
-{
-  "decision": "approve"
-}
+{ "decision": "approve" }
 
 Reject:
 {
@@ -351,7 +321,7 @@ router.patch(
     }
 
     const decision =
-      typeof req.body.decision === "string"
+      typeof req.body?.decision === "string"
         ? req.body.decision.trim().toLowerCase()
         : "";
 
@@ -364,14 +334,11 @@ router.patch(
     }
 
     const rejectionReason =
-      typeof req.body.rejectionReason === "string"
+      typeof req.body?.rejectionReason === "string"
         ? req.body.rejectionReason.trim()
         : "";
 
-    if (
-      decision === "reject" &&
-      !rejectionReason
-    ) {
+    if (decision === "reject" && !rejectionReason) {
       return sendError(
         res,
         400,
@@ -387,23 +354,18 @@ router.patch(
       );
     }
 
-    const client = await getAdminClient();
+    let client;
 
     try {
+      client = await getAdminClient();
+
       await client.query("BEGIN");
 
       const requestResult = await client.query(
         `
-        SELECT
-          id,
-          user_id,
-          showroom_id,
-          status
-
+        SELECT id, user_id, showroom_id, status
         FROM public.password_reset_requests
-
         WHERE id = $1
-
         FOR UPDATE
         `,
         [requestId]
@@ -432,25 +394,19 @@ router.patch(
       }
 
       const newStatus =
-        decision === "approve"
-          ? "approved"
-          : "rejected";
+        decision === "approve" ? "approved" : "rejected";
 
       const savedReason =
-        decision === "reject"
-          ? rejectionReason
-          : null;
+        decision === "reject" ? rejectionReason : null;
 
       await client.query(
         `
         UPDATE public.password_reset_requests
-
         SET
           status = $2,
           reviewed_by = $3,
           reviewed_at = NOW(),
           rejection_reason = $4
-
         WHERE id = $1
         `,
         [
@@ -492,9 +448,11 @@ router.patch(
       });
 
     } catch (error) {
-      try {
-        await client.query("ROLLBACK");
-      } catch (_) {}
+      if (client) {
+        try {
+          await client.query("ROLLBACK");
+        } catch (_) {}
+      }
 
       console.error(
         "Password reset request review error:",
@@ -508,7 +466,7 @@ router.patch(
       );
 
     } finally {
-      client.release();
+      if (client) client.release();
     }
   }
 );
@@ -521,17 +479,14 @@ router.patch(
 POST /api/password-management/requests/:requestId/temporary-password
 
 Rules:
-1. Request must exist.
-2. Request status must be approved.
-3. Request is locked during processing.
-4. Temporary password is created.
-5. Request becomes completed.
-6. Temporary password reset ID is linked.
-7. Same request cannot be used again.
+1. Request must be approved.
+2. Request is locked during processing.
+3. Password is linked to the exact approved request.
+4. Request becomes completed.
+5. Same request cannot be used again.
 
-The migration adding
-temporary_password_reset_id must be applied
-before this endpoint is used.
+Migration 016 and the trigger correction migration
+must be applied before enabling this endpoint.
 =====================================================
 */
 
@@ -553,9 +508,11 @@ router.post(
       );
     }
 
-    const client = await getAdminClient();
+    let client;
 
     try {
+      client = await getAdminClient();
+
       await client.query("BEGIN");
 
       const requestResult = await client.query(
@@ -567,11 +524,8 @@ router.post(
           status,
           reviewed_by,
           reviewed_at
-
         FROM public.password_reset_requests
-
         WHERE id = $1
-
         FOR UPDATE
         `,
         [requestId]
@@ -599,6 +553,23 @@ router.post(
         );
       }
 
+      if (!request.reviewed_by || !request.reviewed_at) {
+        await client.query("ROLLBACK");
+
+        return sendError(
+          res,
+          409,
+          "This request has no valid approval record."
+        );
+      }
+
+      /*
+       * IMPORTANT:
+       * Pass requestId to the service.
+       * The service checks that this exact request is
+       * approved, belongs to this user/showroom,
+       * and has not already been used.
+       */
       const temporaryPassword =
         await createTemporaryPassword({
           client,
@@ -607,20 +578,19 @@ router.post(
           createdBy: req.user.userId,
           createdByShowroomId: null,
           creatorRole: "super_admin",
-          purpose: "password_reset"
+          purpose: "password_reset",
+          passwordResetRequestId: requestId
         });
 
       const updateResult = await client.query(
         `
         UPDATE public.password_reset_requests
-
         SET
           status = 'completed',
           temporary_password_reset_id = $2
-
         WHERE id = $1
           AND status = 'approved'
-
+          AND temporary_password_reset_id IS NULL
         RETURNING id
         `,
         [
@@ -665,9 +635,11 @@ router.post(
       );
 
     } catch (error) {
-      try {
-        await client.query("ROLLBACK");
-      } catch (_) {}
+      if (client) {
+        try {
+          await client.query("ROLLBACK");
+        } catch (_) {}
+      }
 
       console.error(
         "Approved password reset creation error:",
@@ -683,7 +655,7 @@ router.post(
       );
 
     } finally {
-      client.release();
+      if (client) client.release();
     }
   }
 );
@@ -696,8 +668,7 @@ router.post(
 POST /api/password-management/admin/user/:userId
 
 Only initial_password is allowed here.
-
-Password reset must use an approved request.
+Forgot Password must use an approved request.
 =====================================================
 */
 
@@ -712,16 +683,13 @@ router.post(
     const targetUserId = req.params.userId;
 
     const showroomId =
-      typeof req.body.showroomId === "string"
+      typeof req.body?.showroomId === "string"
         ? req.body.showroomId.trim()
         : "";
 
     const purpose = readPurpose(req.body);
 
-    if (
-      !validUUID(targetUserId) ||
-      !validUUID(showroomId)
-    ) {
+    if (!validUUID(targetUserId) || !validUUID(showroomId)) {
       return sendError(
         res,
         400,
@@ -737,9 +705,11 @@ router.post(
       );
     }
 
-    const client = await getAdminClient();
+    let client;
 
     try {
+      client = await getAdminClient();
+
       await client.query("BEGIN");
 
       const result = await createTemporaryPassword({
@@ -766,9 +736,11 @@ router.post(
       return sendTemporaryPassword(res, result);
 
     } catch (error) {
-      try {
-        await client.query("ROLLBACK");
-      } catch (_) {}
+      if (client) {
+        try {
+          await client.query("ROLLBACK");
+        } catch (_) {}
+      }
 
       console.error(
         "Super Admin initial password error:",
@@ -784,7 +756,7 @@ router.post(
       );
 
     } finally {
-      client.release();
+      if (client) client.release();
     }
   }
 );
@@ -797,7 +769,6 @@ router.post(
 POST /api/password-management/owner/:ownerId
 
 Retained for existing frontend calls.
-
 Only Owner initial password is allowed.
 =====================================================
 */
@@ -813,16 +784,13 @@ router.post(
     const ownerId = req.params.ownerId;
 
     const showroomId =
-      typeof req.body.showroomId === "string"
+      typeof req.body?.showroomId === "string"
         ? req.body.showroomId.trim()
         : "";
 
     const purpose = readPurpose(req.body);
 
-    if (
-      !validUUID(ownerId) ||
-      !validUUID(showroomId)
-    ) {
+    if (!validUUID(ownerId) || !validUUID(showroomId)) {
       return sendError(
         res,
         400,
@@ -838,21 +806,20 @@ router.post(
       );
     }
 
-    const client = await getAdminClient();
+    let client;
 
     try {
+      client = await getAdminClient();
+
       await client.query("BEGIN");
 
       const targetCheck = await client.query(
         `
         SELECT id
-
         FROM public.users
-
         WHERE id = $1
           AND showroom_id = $2
           AND account_type = 'owner'
-
         FOR UPDATE
         `,
         [ownerId, showroomId]
@@ -892,9 +859,11 @@ router.post(
       return sendTemporaryPassword(res, result);
 
     } catch (error) {
-      try {
-        await client.query("ROLLBACK");
-      } catch (_) {}
+      if (client) {
+        try {
+          await client.query("ROLLBACK");
+        } catch (_) {}
+      }
 
       console.error(
         "Super Admin Owner initial password error:",
@@ -910,7 +879,7 @@ router.post(
       );
 
     } finally {
-      client.release();
+      if (client) client.release();
     }
   }
 );
@@ -934,7 +903,7 @@ router.post(
   "/user/:userId",
   authenticateToken,
   async (req, res) => {
-    if (req.user.role !== "owner") {
+    if (req.user?.role !== "owner") {
       return sendError(
         res,
         403,

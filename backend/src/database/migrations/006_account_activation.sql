@@ -2,15 +2,55 @@
 BEGIN;
 
 -- ==========================================
--- 1. ACCOUNT ACTIVATION TOKENS
+-- 1. ACTIVATION TENANT VALIDATION FUNCTION
+-- ==========================================
+
+CREATE OR REPLACE FUNCTION public.set_activation_token_tenant()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+    v_showroom_id UUID;
+    v_account_type TEXT;
+BEGIN
+    SELECT showroom_id, account_type
+      INTO v_showroom_id, v_account_type
+      FROM public.users
+     WHERE id = NEW.user_id;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Activation user does not exist.';
+    END IF;
+
+    IF v_showroom_id IS NULL
+       OR v_account_type NOT IN ('owner', 'staff', 'customer') THEN
+        RAISE EXCEPTION
+            'Only showroom accounts can use account activation.';
+    END IF;
+
+    IF NEW.showroom_id IS NOT NULL
+       AND NEW.showroom_id <> v_showroom_id THEN
+        RAISE EXCEPTION
+            'Activation token showroom does not match user showroom.';
+    END IF;
+
+    NEW.showroom_id := v_showroom_id;
+
+    RETURN NEW;
+END;
+$$;
+
+-- ==========================================
+-- 2. ACCOUNT ACTIVATION TOKENS
 -- ==========================================
 
 CREATE TABLE IF NOT EXISTS account_activation_tokens (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 
-    user_id UUID NOT NULL
-        REFERENCES users(id)
-        ON DELETE RESTRICT,
+    user_id UUID NOT NULL,
+
+    showroom_id UUID NOT NULL,
 
     token_hash VARCHAR(64) NOT NULL UNIQUE,
 
@@ -44,6 +84,17 @@ CREATE TABLE IF NOT EXISTS account_activation_tokens (
 
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 
+    ip_address INET,
+
+    delivery_status VARCHAR(20) NOT NULL DEFAULT 'pending'
+        CHECK (
+            delivery_status IN (
+                'pending',
+                'sent',
+                'failed'
+            )
+        ),
+
     CONSTRAINT activation_expiry_check
         CHECK (expires_at > created_at),
 
@@ -53,16 +104,39 @@ CREATE TABLE IF NOT EXISTS account_activation_tokens (
                 used_at IS NOT NULL
                 AND revoked_at IS NOT NULL
             )
-        )
+        ),
+
+    -- User and showroom must always belong together.
+    CONSTRAINT activation_token_user_tenant_fk
+        FOREIGN KEY (user_id, showroom_id)
+        REFERENCES users(id, showroom_id)
+        ON DELETE RESTRICT
 );
 
 -- ==========================================
--- 2. INDEXES
+-- 3. AUTO-ASSIGN AND VALIDATE SHOWROOM
+-- ==========================================
+
+DROP TRIGGER IF EXISTS
+activation_token_set_tenant
+ON account_activation_tokens;
+
+CREATE TRIGGER activation_token_set_tenant
+BEFORE INSERT ON account_activation_tokens
+FOR EACH ROW
+EXECUTE FUNCTION public.set_activation_token_tenant();
+
+-- ==========================================
+-- 4. INDEXES
 -- ==========================================
 
 CREATE INDEX IF NOT EXISTS
 activation_user_created_idx
 ON account_activation_tokens(user_id, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS
+activation_showroom_created_idx
+ON account_activation_tokens(showroom_id, created_at DESC);
 
 CREATE INDEX IF NOT EXISTS
 activation_expiry_idx
@@ -74,10 +148,6 @@ ON account_activation_tokens(user_id, purpose)
 WHERE used_at IS NULL
   AND revoked_at IS NULL;
 
--- ==========================================
--- 3. PREVENT MULTIPLE ACTIVE TOKENS
--- ==========================================
-
 CREATE UNIQUE INDEX IF NOT EXISTS
 activation_one_active_token_per_purpose
 ON account_activation_tokens(user_id, purpose)
@@ -85,21 +155,23 @@ WHERE used_at IS NULL
   AND revoked_at IS NULL;
 
 -- ==========================================
--- 4. AUTOMATIC UPDATED SECURITY RULES
+-- 5. TOKEN TABLE PRIVILEGES
+-- Activation secrets must not be available
+-- to the Super Admin application connection.
 -- ==========================================
 
-ALTER TABLE account_activation_tokens
-ADD COLUMN IF NOT EXISTS ip_address INET;
+REVOKE ALL ON TABLE account_activation_tokens
+FROM PUBLIC, kistisheba_admin;
 
-ALTER TABLE account_activation_tokens
-ADD COLUMN IF NOT EXISTS delivery_status VARCHAR(20)
-NOT NULL DEFAULT 'pending'
-CHECK (
-    delivery_status IN (
-        'pending',
-        'sent',
-        'failed'
-    )
-);
+GRANT SELECT, INSERT, UPDATE, DELETE
+ON TABLE account_activation_tokens
+TO kistisheba_app;
+
+GRANT ALL PRIVILEGES
+ON TABLE account_activation_tokens
+TO kistisheba_migrator;
+
+REVOKE ALL ON FUNCTION public.set_activation_token_tenant()
+FROM PUBLIC;
 
 COMMIT;

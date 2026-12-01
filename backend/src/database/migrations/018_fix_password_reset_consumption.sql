@@ -4,17 +4,8 @@ BEGIN;
 -- =====================================================
 -- KISTISHEBA
 -- MIGRATION 018
--- FIX PASSWORD RESET TEMPORARY PASSWORD CONSUMPTION
+-- SECURE TEMPORARY PASSWORD INSERT AND CONSUMPTION
 -- =====================================================
-
--- INSERT:
--- Validate creator, target and approved reset request.
---
--- UPDATE:
--- Do not require the request to remain approved.
--- It is completed immediately after password creation.
--- The temporary password must still be consumable later.
-
 
 CREATE OR REPLACE FUNCTION
 public.validate_temporary_password_reset()
@@ -44,80 +35,52 @@ BEGIN
 
     IF TG_OP = 'INSERT' THEN
 
-        -- ---------------------------------------------
         -- Validate target account.
-        -- ---------------------------------------------
-
-        SELECT
-            account_type,
-            showroom_id
-        INTO
-            v_target_role,
-            v_target_showroom
+        SELECT account_type, showroom_id
+        INTO v_target_role, v_target_showroom
         FROM public.users
         WHERE id = NEW.user_id;
 
         IF NOT FOUND THEN
-            RAISE EXCEPTION
-                'Target user does not exist.';
+            RAISE EXCEPTION 'Target user does not exist.';
         END IF;
 
         IF v_target_showroom IS DISTINCT FROM NEW.showroom_id THEN
-            RAISE EXCEPTION
-                'Target user showroom mismatch.';
+            RAISE EXCEPTION 'Target user showroom mismatch.';
         END IF;
 
-        IF v_target_role NOT IN (
-            'owner',
-            'staff',
-            'customer'
-        ) THEN
-            RAISE EXCEPTION
-                'Invalid target account type.';
+        IF v_target_role NOT IN ('owner', 'staff', 'customer') THEN
+            RAISE EXCEPTION 'Invalid target account type.';
         END IF;
 
 
-        -- ---------------------------------------------
         -- Validate creator account.
-        -- ---------------------------------------------
-
-        SELECT
-            account_type,
-            showroom_id
-        INTO
-            v_creator_role,
-            v_creator_showroom
+        SELECT account_type, showroom_id
+        INTO v_creator_role, v_creator_showroom
         FROM public.users
         WHERE id = NEW.created_by;
 
         IF NOT FOUND THEN
-            RAISE EXCEPTION
-                'Password creator does not exist.';
+            RAISE EXCEPTION 'Password creator does not exist.';
         END IF;
 
         IF v_creator_showroom
            IS DISTINCT FROM NEW.created_by_showroom_id THEN
-
-            RAISE EXCEPTION
-                'Creator showroom mismatch.';
+            RAISE EXCEPTION 'Creator showroom mismatch.';
         END IF;
 
 
-        -- ---------------------------------------------
-        -- Super Admin permissions.
-        -- ---------------------------------------------
+        -- =============================================
+        -- SUPER ADMIN
+        -- =============================================
 
         IF v_creator_role = 'super_admin' THEN
 
             IF v_creator_showroom IS NOT NULL
                OR NEW.created_by_showroom_id IS NOT NULL THEN
-
-                RAISE EXCEPTION
-                    'Invalid Super Admin showroom identity.';
+                RAISE EXCEPTION 'Invalid Super Admin showroom identity.';
             END IF;
 
-            -- Super Admin initial password:
-            -- Owner only.
             IF NEW.purpose = 'initial_password' THEN
 
                 IF v_target_role <> 'owner' THEN
@@ -130,8 +93,6 @@ BEGIN
                         'Initial password cannot use a reset request.';
                 END IF;
 
-            -- Super Admin password reset:
-            -- Owner, Staff and Customer.
             ELSIF NEW.purpose = 'password_reset' THEN
 
                 IF NEW.password_reset_request_id IS NULL THEN
@@ -169,16 +130,28 @@ BEGIN
 
                 IF v_request_user_id IS DISTINCT FROM NEW.user_id
                    OR v_request_showroom_id IS DISTINCT FROM NEW.showroom_id THEN
-
                     RAISE EXCEPTION
                         'Password reset request does not match target account.';
                 END IF;
 
-                IF v_request_reviewed_by IS DISTINCT FROM NEW.created_by
+                IF v_request_reviewed_by IS NULL
                    OR v_request_reviewed_at IS NULL THEN
-
                     RAISE EXCEPTION
-                        'Password reset approval does not match creator.';
+                        'Password reset approval record is incomplete.';
+                END IF;
+
+                -- The approving account must be a Super Admin.
+                -- It does NOT have to be the same Super Admin
+                -- who creates the temporary password.
+                IF NOT EXISTS (
+                    SELECT 1
+                    FROM public.users
+                    WHERE id = v_request_reviewed_by
+                      AND account_type = 'super_admin'
+                      AND showroom_id IS NULL
+                ) THEN
+                    RAISE EXCEPTION
+                        'Request was not approved by a valid Super Admin.';
                 END IF;
 
                 IF v_request_reset_id IS NOT NULL THEN
@@ -187,22 +160,19 @@ BEGIN
                 END IF;
 
             ELSE
-
                 RAISE EXCEPTION
                     'Invalid temporary password purpose.';
-
             END IF;
 
 
-        -- ---------------------------------------------
-        -- Owner permissions.
-        -- ---------------------------------------------
+        -- =============================================
+        -- SHOWROOM OWNER
+        -- =============================================
 
         ELSIF v_creator_role = 'owner' THEN
 
             IF v_creator_showroom IS NULL
                OR v_creator_showroom IS DISTINCT FROM NEW.showroom_id THEN
-
                 RAISE EXCEPTION
                     'Owner cannot manage another showroom account.';
             END IF;
@@ -223,10 +193,8 @@ BEGIN
             END IF;
 
         ELSE
-
             RAISE EXCEPTION
                 'This account cannot create temporary passwords.';
-
         END IF;
 
 
@@ -236,7 +204,7 @@ BEGIN
 
     ELSIF TG_OP = 'UPDATE' THEN
 
-        -- Identity and password hash are immutable.
+        -- Identity and password hash cannot be changed.
         IF NEW.user_id IS DISTINCT FROM OLD.user_id
            OR NEW.showroom_id IS DISTINCT FROM OLD.showroom_id
            OR NEW.created_by IS DISTINCT FROM OLD.created_by
@@ -251,8 +219,8 @@ BEGIN
 
             RAISE EXCEPTION
                 'Temporary password identity fields cannot be changed.';
-
         END IF;
+
 
         -- A used or revoked password cannot be reactivated.
         IF OLD.status <> 'active'
@@ -260,17 +228,17 @@ BEGIN
 
             RAISE EXCEPTION
                 'A completed temporary password cannot be reactivated.';
-
         END IF;
 
-        -- Only active records can transition to used or revoked.
+
+        -- Only active -> active, used or revoked is allowed.
         IF OLD.status = 'active'
            AND NEW.status NOT IN ('active', 'used', 'revoked') THEN
 
             RAISE EXCEPTION
                 'Invalid temporary password status transition.';
-
         END IF;
+
 
         -- Used timestamp is mandatory.
         IF NEW.status = 'used'
@@ -278,8 +246,8 @@ BEGIN
 
             RAISE EXCEPTION
                 'Used timestamp is required.';
-
         END IF;
+
 
         -- Revoked timestamp is mandatory.
         IF NEW.status = 'revoked'
@@ -287,29 +255,32 @@ BEGIN
 
             RAISE EXCEPTION
                 'Revoked timestamp is required.';
-
         END IF;
 
-        -- Optional expiry is enforced when present.
+
+        -- Expiry is optional.
+        -- If an expiry exists, enforce it.
         IF NEW.status = 'used'
            AND OLD.expires_at IS NOT NULL
            AND OLD.expires_at <= NOW() THEN
 
             RAISE EXCEPTION
                 'Expired temporary password cannot be used.';
-
         END IF;
 
+        -- IMPORTANT:
+        -- Do not check the linked request status during UPDATE.
+        -- The request becomes completed after password creation.
+        -- The user must still be able to consume that password.
     END IF;
 
     RETURN NEW;
-
 END;
 $$;
 
 
 -- =====================================================
--- 3. TRIGGER
+-- 3. RECREATE TRIGGER
 -- =====================================================
 
 DROP TRIGGER IF EXISTS
@@ -325,9 +296,17 @@ EXECUTE FUNCTION
 public.validate_temporary_password_reset();
 
 
+-- =====================================================
+-- 4. FUNCTION SECURITY
+-- =====================================================
+
 REVOKE ALL ON FUNCTION
 public.validate_temporary_password_reset()
 FROM PUBLIC;
 
+
+-- =====================================================
+-- COMPLETE
+-- =====================================================
 
 COMMIT;

@@ -29,6 +29,10 @@ const passwordManagementRoutes = require(
   "./routes/password-management.routes"
 );
 
+const passwordResetRoutes = require(
+  "./routes/password-reset.routes"
+);
+
 const showroomApplicationRoutes = require(
   "./routes/showroom-application.routes"
 );
@@ -84,18 +88,31 @@ app.get("/api/health", (req, res) => {
 // 6. AUTHENTICATION ROUTES
 // ==========================================
 
-// User login, current account and password changes.
+// Login, current account and password changes.
+
 app.use("/api/auth", authRoutes);
 
 
 // ==========================================
-// 7. PASSWORD MANAGEMENT ROUTES
+// 7. FORGOT PASSWORD REQUEST ROUTES
 // ==========================================
 
-// Super Admin creates temporary password for Owner.
-// Owner creates temporary password for Staff/Customer.
-//
-// No OTP is used for password setup or reset.
+// Public endpoint.
+// User ID and registered phone must match.
+// Valid requests are sent to Super Admin for review.
+
+app.use(
+  "/api/password-reset",
+  passwordResetRoutes
+);
+
+
+// ==========================================
+// 8. PASSWORD MANAGEMENT ROUTES
+// ==========================================
+
+// Super Admin manages temporary passwords.
+// Forgot Password approval will remain Super Admin only.
 
 app.use(
   "/api/password-management",
@@ -104,7 +121,7 @@ app.use(
 
 
 // ==========================================
-// 8. SHOWROOM APPLICATION ROUTES
+// 9. SHOWROOM APPLICATION ROUTES
 // ==========================================
 
 // Public application submission.
@@ -117,7 +134,7 @@ app.use(
 
 
 // ==========================================
-// 9. STAFF MANAGEMENT ROUTES
+// 10. STAFF MANAGEMENT ROUTES
 // ==========================================
 
 // Owner creates Staff and manages permissions/status.
@@ -126,7 +143,7 @@ app.use("/api/staff", staffRoutes);
 
 
 // ==========================================
-// 10. CUSTOMER MANAGEMENT ROUTES
+// 11. CUSTOMER MANAGEMENT ROUTES
 // ==========================================
 
 // Customer search and customer profile.
@@ -135,7 +152,7 @@ app.use("/api/customers", customerRoutes);
 
 
 // ==========================================
-// 11. INSTALLMENT SALES ROUTES
+// 12. INSTALLMENT SALES ROUTES
 // ==========================================
 
 // Create installment sales.
@@ -147,21 +164,21 @@ app.use(
 
 
 // ==========================================
-// 12. NOT FOUND HANDLER
+// 13. NOT FOUND HANDLER
 // ==========================================
 
 app.use(notFoundHandler);
 
 
 // ==========================================
-// 13. CENTRAL ERROR HANDLER
+// 14. CENTRAL ERROR HANDLER
 // ==========================================
 
 app.use(errorHandler);
 
 
 // ==========================================
-// 14. START SERVER
+// 15. START SERVER
 // ==========================================
 
 async function startServer() {
@@ -202,11 +219,11 @@ async function startServer() {
       console.log("POST /api/auth/change-password");
 
       console.log(
-        "POST /api/password-management/owner/:ownerId"
+        "POST /api/password-reset/request"
       );
 
       console.log(
-        "POST /api/password-management/user/:userId"
+        "POST /api/password-management/owner/:ownerId"
       );
 
       console.log("POST /api/showroom-applications");
@@ -249,7 +266,7 @@ async function startServer() {
 
 
 // ==========================================
-// 15. GRACEFUL SHUTDOWN
+// 16. GRACEFUL SHUTDOWN
 // ==========================================
 
 async function shutdown(signal) {
@@ -287,7 +304,7 @@ async function shutdown(signal) {
 
 
 // ==========================================
-// 16. PROCESS SIGNAL HANDLERS
+// 17. PROCESS SIGNAL HANDLERS
 // ==========================================
 
 process.on("SIGTERM", () => {
@@ -300,7 +317,7 @@ process.on("SIGINT", () => {
 
 
 // ==========================================
-// 17. UNHANDLED REJECTION
+// 18. UNHANDLED REJECTION
 // ==========================================
 
 process.on("unhandledRejection", (reason) => {
@@ -311,7 +328,7 @@ process.on("unhandledRejection", (reason) => {
 
 
 // ==========================================
-// 18. UNCAUGHT EXCEPTION
+// 19. UNCAUGHT EXCEPTION
 // ==========================================
 
 process.on("uncaughtException", (error) => {
@@ -325,7 +342,7 @@ process.on("uncaughtException", (error) => {
 
 
 // ==========================================
-// 19. START APPLICATION
+// 20. START APPLICATION
 // ==========================================
 
 startServer();

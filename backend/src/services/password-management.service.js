@@ -11,7 +11,7 @@ const TEMPORARY_PASSWORD_EXPIRY_MINUTES = 15;
 
 /**
  * Generate a cryptographically secure temporary password.
- * The plain password is returned only once to the caller.
+ * Plain password is returned only once.
  */
 function generateTemporaryPassword() {
   return crypto
@@ -20,23 +20,14 @@ function generateTemporaryPassword() {
 }
 
 /**
- * Create a temporary password for a target user.
+ * Create a temporary password.
  *
- * IMPORTANT:
- * - Pass a trusted database client.
- * - The caller must already be inside a transaction.
- * - For Owner actions, use withTenantTransaction().
- * - For Super Admin actions, use the verified admin DB client.
+ * SECURITY RULE:
+ * Only Super Admin can create temporary passwords.
+ * Target account must be a Showroom Owner.
  *
- * @param {object} options
- * @param {object} options.client PostgreSQL transaction client
- * @param {string} options.targetUserId Target user UUID
- * @param {string} options.showroomId Target showroom UUID
- * @param {string} options.createdBy Creator user UUID
- * @param {string|null} options.createdByShowroomId Creator showroom UUID
- * @param {"initial_password"|"password_reset"} options.purpose
- *
- * @returns {Promise<object>}
+ * This function must run inside a trusted database
+ * transaction using the verified Super Admin connection.
  */
 async function createTemporaryPassword({
   client,
@@ -46,20 +37,13 @@ async function createTemporaryPassword({
   createdByShowroomId = null,
   purpose = "password_reset"
 }) {
-  if (
-    !client ||
-    typeof client.query !== "function"
-  ) {
+  if (!client || typeof client.query !== "function") {
     throw new Error(
       "A valid database transaction client is required."
     );
   }
 
-  if (
-    !targetUserId ||
-    !showroomId ||
-    !createdBy
-  ) {
+  if (!targetUserId || !showroomId || !createdBy) {
     throw new Error(
       "Target user, showroom and creator are required."
     );
@@ -75,7 +59,44 @@ async function createTemporaryPassword({
     );
   }
 
-  // Lock the target account while creating its password.
+  // Verify Super Admin identity from the database.
+  const creatorResult = await client.query(
+    `
+    SELECT
+      id,
+      showroom_id,
+      account_type,
+      status
+
+    FROM public.users
+
+    WHERE id = $1
+
+    FOR SHARE
+    `,
+    [createdBy]
+  );
+
+  if (creatorResult.rowCount !== 1) {
+    throw new Error(
+      "Super Admin account was not found."
+    );
+  }
+
+  const creator = creatorResult.rows[0];
+
+  if (
+    creator.account_type !== "super_admin" ||
+    creator.showroom_id !== null ||
+    createdByShowroomId !== null ||
+    creator.status !== "active"
+  ) {
+    throw new Error(
+      "Only an active Super Admin can create temporary passwords."
+    );
+  }
+
+  // Lock and verify the target Showroom Owner.
   const targetResult = await client.query(
     `
     SELECT
@@ -83,9 +104,12 @@ async function createTemporaryPassword({
       showroom_id,
       account_type,
       status
+
     FROM public.users
+
     WHERE id = $1
       AND showroom_id = $2
+
     FOR UPDATE
     `,
     [
@@ -102,85 +126,15 @@ async function createTemporaryPassword({
 
   const targetUser = targetResult.rows[0];
 
-  if (
-    !["owner", "staff", "customer"].includes(
-      targetUser.account_type
-    )
-  ) {
+  if (targetUser.account_type !== "owner") {
     throw new Error(
-      "This account type cannot receive a temporary password."
+      "Temporary password can only be created for a Showroom Owner."
     );
   }
 
-  if (
-    ["blocked", "suspended"].includes(
-      targetUser.status
-    )
-  ) {
+  if (targetUser.status !== "active") {
     throw new Error(
-      "A blocked or suspended account cannot receive a temporary password."
-    );
-  }
-
-  // Verify creator identity from the database.
-  const creatorResult = await client.query(
-    `
-    SELECT
-      id,
-      showroom_id,
-      account_type,
-      status
-    FROM public.users
-    WHERE id = $1
-    FOR SHARE
-    `,
-    [createdBy]
-  );
-
-  if (creatorResult.rowCount !== 1) {
-    throw new Error(
-      "Password creator account was not found."
-    );
-  }
-
-  const creator = creatorResult.rows[0];
-
-  if (creator.showroom_id !== createdByShowroomId) {
-    throw new Error(
-      "Creator showroom identity mismatch."
-    );
-  }
-
-  if (creator.status !== "active") {
-    throw new Error(
-      "Inactive creator accounts cannot reset passwords."
-    );
-  }
-
-  // Enforce the application-level role rules.
-  if (creator.account_type === "super_admin") {
-    if (
-      creator.showroom_id !== null ||
-      targetUser.account_type !== "owner"
-    ) {
-      throw new Error(
-        "Super Admin can only manage Showroom Owner passwords."
-      );
-    }
-  } else if (creator.account_type === "owner") {
-    if (
-      creator.showroom_id !== showroomId ||
-      !["staff", "customer"].includes(
-        targetUser.account_type
-      )
-    ) {
-      throw new Error(
-        "Owner can only manage Staff or Customer passwords in the same showroom."
-      );
-    }
-  } else {
-    throw new Error(
-      "This account does not have password management permission."
+      "Inactive Showroom Owner cannot receive a temporary password."
     );
   }
 
@@ -188,20 +142,25 @@ async function createTemporaryPassword({
   const temporaryPassword =
     generateTemporaryPassword();
 
-  // Store only the bcrypt hash.
+  // Store only its bcrypt hash.
   const temporaryPasswordHash =
     await hashPassword(temporaryPassword);
 
-  // Revoke previous active temporary passwords.
+  // Revoke all previous active temporary passwords.
   await client.query(
     `
     UPDATE public.temporary_password_resets
+
     SET
       status = CASE
         WHEN expires_at <= NOW() THEN 'expired'
         ELSE 'revoked'
       END,
-      revoked_at = NOW()
+      revoked_at = CASE
+        WHEN expires_at > NOW() THEN NOW()
+        ELSE revoked_at
+      END
+
     WHERE user_id = $1
       AND showroom_id = $2
       AND status = 'active'
@@ -212,7 +171,7 @@ async function createTemporaryPassword({
     ]
   );
 
-  // Create the new temporary password record.
+  // Create a new temporary password record.
   const resetResult = await client.query(
     `
     INSERT INTO public.temporary_password_resets (
@@ -229,18 +188,17 @@ async function createTemporaryPassword({
       $1,
       $2,
       $3,
+      NULL,
       $4,
       $5,
-      $6,
       'active',
-      NOW() + ($7 * INTERVAL '1 minute')
+      NOW() + ($6 * INTERVAL '1 minute')
     )
     RETURNING
       id,
       user_id,
       showroom_id,
       purpose,
-      status,
       expires_at,
       created_at
     `,
@@ -248,24 +206,33 @@ async function createTemporaryPassword({
       targetUserId,
       showroomId,
       createdBy,
-      createdByShowroomId,
       temporaryPasswordHash,
       purpose,
       TEMPORARY_PASSWORD_EXPIRY_MINUTES
     ]
   );
 
-  // Force the user to change the temporary password
-  // after the first successful login.
-  await client.query(
+  if (resetResult.rowCount !== 1) {
+    throw new Error(
+      "Unable to create temporary password."
+    );
+  }
+
+  // Force the owner to change the temporary password.
+  const updateUserResult = await client.query(
     `
     UPDATE public.users
+
     SET
       must_change_password = TRUE,
-      auth_version = COALESCE(auth_version, 1) + 1,
+      auth_version = auth_version + 1,
       updated_at = NOW()
+
     WHERE id = $1
       AND showroom_id = $2
+      AND account_type = 'owner'
+
+    RETURNING id
     `,
     [
       targetUserId,
@@ -273,10 +240,16 @@ async function createTemporaryPassword({
     ]
   );
 
+  if (updateUserResult.rowCount !== 1) {
+    throw new Error(
+      "Unable to update the Showroom Owner account."
+    );
+  }
+
   const resetRecord = resetResult.rows[0];
 
-  // Return the plain password only once.
-  // Never log this object or store the plain password.
+  // Return the plain password once to the authorized
+  // Super Admin route. Never log or persist this value.
   return {
     resetId: resetRecord.id,
     userId: resetRecord.user_id,

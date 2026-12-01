@@ -11,7 +11,6 @@ REVOKE ALL ON SCHEMA app_private FROM PUBLIC;
 REVOKE ALL ON SCHEMA app_private FROM kistisheba_app;
 REVOKE ALL ON SCHEMA app_private FROM kistisheba_admin;
 
-
 -- =====================================================
 -- 2. PRIVATE HMAC SECRET STORAGE
 -- =====================================================
@@ -29,7 +28,6 @@ REVOKE ALL ON TABLE app_private.context_secrets FROM PUBLIC;
 REVOKE ALL ON TABLE app_private.context_secrets FROM kistisheba_app;
 REVOKE ALL ON TABLE app_private.context_secrets FROM kistisheba_admin;
 
-
 -- =====================================================
 -- 3. VERIFY SIGNED APPLICATION CONTEXT
 -- =====================================================
@@ -38,7 +36,7 @@ CREATE OR REPLACE FUNCTION public.app_context_is_valid()
 RETURNS BOOLEAN
 LANGUAGE plpgsql
 SECURITY DEFINER
-STABLE
+VOLATILE
 SET search_path = pg_catalog, public, app_private
 AS $$
 DECLARE
@@ -53,7 +51,6 @@ DECLARE
     v_received BYTEA;
     v_exp BIGINT;
 BEGIN
-    -- Only the application login may use signed tenant context.
     IF SESSION_USER <> 'kistisheba_app_login' THEN
         RETURN FALSE;
     END IF;
@@ -87,6 +84,14 @@ BEGIN
         RETURN FALSE;
     END IF;
 
+    -- Validate UUID formats before using the values.
+    IF v_user_id !~*
+       '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+       OR v_showroom_id !~*
+       '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+        RETURN FALSE;
+    END IF;
+
     IF v_expires_at !~ '^[0-9]{1,12}$'
        OR v_signature !~ '^[0-9a-fA-F]{64}$' THEN
         RETURN FALSE;
@@ -109,7 +114,7 @@ BEGIN
         RETURN FALSE;
     END IF;
 
-    -- Must match the Node.js HMAC payload exactly.
+    -- Must match Node.js HMAC payload exactly.
     v_payload :=
         v_user_id || '|' ||
         v_showroom_id || '|' ||
@@ -132,15 +137,14 @@ EXCEPTION
 END;
 $$;
 
-
 -- =====================================================
--- 4. REPLACE ROLE CONTEXT FUNCTION
+-- 4. SECURE ROLE CONTEXT
 -- =====================================================
 
 CREATE OR REPLACE FUNCTION public.app_current_role()
 RETURNS TEXT
 LANGUAGE plpgsql
-STABLE
+VOLATILE
 SET search_path = pg_catalog, public
 AS $$
 BEGIN
@@ -154,7 +158,6 @@ BEGIN
 
     IF SESSION_USER = 'kistisheba_app_login'
        AND public.app_context_is_valid() THEN
-
         RETURN current_setting('app.current_role', TRUE);
     END IF;
 
@@ -162,34 +165,66 @@ BEGIN
 END;
 $$;
 
-
 -- =====================================================
--- 5. REPLACE SHOWROOM CONTEXT FUNCTION
+-- 5. SECURE SHOWROOM CONTEXT
+-- Keep UUID return type to match Migration 003.
 -- =====================================================
 
 CREATE OR REPLACE FUNCTION public.app_current_showroom_id()
-RETURNS TEXT
+RETURNS UUID
 LANGUAGE plpgsql
-STABLE
+VOLATILE
 SET search_path = pg_catalog, public
 AS $$
 BEGIN
     IF SESSION_USER = 'kistisheba_app_login'
        AND public.app_context_is_valid() THEN
 
-        RETURN current_setting(
-            'app.current_showroom_id',
-            TRUE
-        );
+        RETURN NULLIF(
+            current_setting('app.current_showroom_id', TRUE),
+            ''
+        )::UUID;
     END IF;
 
     RETURN NULL;
+
+EXCEPTION
+    WHEN OTHERS THEN
+        RETURN NULL;
 END;
 $$;
 
+-- =====================================================
+-- 6. SECURE USER CONTEXT
+-- Replaces the unverified GUC reader from Migration 003.
+-- =====================================================
+
+CREATE OR REPLACE FUNCTION public.app_current_user_id()
+RETURNS UUID
+LANGUAGE plpgsql
+VOLATILE
+SET search_path = pg_catalog, public
+AS $$
+BEGIN
+    IF SESSION_USER = 'kistisheba_app_login'
+       AND public.app_context_is_valid() THEN
+
+        RETURN NULLIF(
+            current_setting('app.current_user_id', TRUE),
+            ''
+        )::UUID;
+    END IF;
+
+    RETURN NULL;
+
+EXCEPTION
+    WHEN OTHERS THEN
+        RETURN NULL;
+END;
+$$;
 
 -- =====================================================
--- 6. FUNCTION PERMISSIONS
+-- 7. FUNCTION PERMISSIONS
 -- =====================================================
 
 REVOKE ALL ON FUNCTION public.app_context_is_valid()
@@ -201,6 +236,9 @@ FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.app_current_showroom_id()
 FROM PUBLIC;
 
+REVOKE ALL ON FUNCTION public.app_current_user_id()
+FROM PUBLIC;
+
 GRANT EXECUTE ON FUNCTION public.app_context_is_valid()
 TO kistisheba_app;
 
@@ -210,5 +248,7 @@ TO kistisheba_app, kistisheba_admin, kistisheba_migrator;
 GRANT EXECUTE ON FUNCTION public.app_current_showroom_id()
 TO kistisheba_app, kistisheba_admin, kistisheba_migrator;
 
+GRANT EXECUTE ON FUNCTION public.app_current_user_id()
+TO kistisheba_app, kistisheba_admin, kistisheba_migrator;
 
 COMMIT;

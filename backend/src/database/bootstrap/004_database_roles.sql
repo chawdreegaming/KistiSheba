@@ -58,7 +58,7 @@ END;
 $$;
 
 -- ==========================================
--- 2. DATABASE SCHEMA ACCESS
+-- 2. DATABASE AND SCHEMA ACCESS
 -- ==========================================
 
 GRANT CONNECT ON DATABASE kistisheba
@@ -77,18 +77,18 @@ TO kistisheba_migrator;
 -- 3. EXISTING TABLE PRIVILEGES
 -- ==========================================
 
--- Normal application role.
+-- App role: table access is still restricted by RLS.
 GRANT SELECT, INSERT, UPDATE, DELETE
 ON ALL TABLES IN SCHEMA public
 TO kistisheba_app;
 
--- Super Admin application role.
--- RLS will still apply; this role does not bypass RLS.
+-- Admin role: RLS still applies.
+-- This role does not have BYPASSRLS.
 GRANT SELECT, INSERT, UPDATE, DELETE
 ON ALL TABLES IN SCHEMA public
 TO kistisheba_admin;
 
--- Migration role.
+-- Migration role manages migration-created objects.
 GRANT ALL PRIVILEGES
 ON ALL TABLES IN SCHEMA public
 TO kistisheba_migrator;

@@ -1,0 +1,290 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#10132f">
+<title>Login | KistiSheba</title>
+<style>
+:root{
+  --navy:#10132f;
+  --navy2:#171b42;
+  --purple:#7657e8;
+  --purple2:#9b72ff;
+  --text:#20213a;
+  --muted:#777b91;
+  --border:#e8e8f1;
+  --bg:#f5f5fb;
+}
+*{box-sizing:border-box}
+body{
+  margin:0;
+  min-height:100vh;
+  font-family:Arial,Helvetica,sans-serif;
+  color:var(--text);
+  background:var(--bg);
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  padding:24px;
+}
+.page{
+  width:100%;
+  max-width:1000px;
+  min-height:620px;
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  background:#fff;
+  border-radius:26px;
+  overflow:hidden;
+  box-shadow:0 22px 70px rgba(24,20,65,.13);
+}
+.brand-panel{
+  position:relative;
+  overflow:hidden;
+  padding:48px;
+  color:#fff;
+  background:linear-gradient(145deg,#10132f 0%,#25205d 55%,#6545c8 100%);
+  display:flex;
+  flex-direction:column;
+  justify-content:space-between;
+}
+.brand-panel:before,.brand-panel:after{
+  content:"";
+  position:absolute;
+  border:1px solid rgba(255,255,255,.12);
+  border-radius:50%;
+  width:340px;height:340px;
+  right:-150px;top:80px;
+}
+.brand-panel:after{
+  width:240px;height:240px;
+  right:-100px;top:130px;
+}
+.brand,.brand-copy,.brand-footer{position:relative;z-index:1}
+.logo{
+  display:flex;align-items:center;gap:12px;
+  font-size:23px;font-weight:800;letter-spacing:.3px;
+}
+.logo-mark{
+  width:44px;height:44px;border-radius:14px;
+  display:grid;place-items:center;
+  background:linear-gradient(135deg,#a98aff,#6749db);
+  font-size:22px;
+  box-shadow:0 8px 22px rgba(0,0,0,.2);
+}
+.brand-copy{max-width:390px}
+.brand-copy .eyebrow{
+  color:#cfc5ff;font-size:12px;font-weight:700;
+  letter-spacing:2px;text-transform:uppercase;
+}
+.brand-copy h1{
+  font-size:38px;line-height:1.18;margin:14px 0;
+}
+.brand-copy p{
+  color:#d8d5f0;line-height:1.8;font-size:15px;
+}
+.features{margin-top:30px;display:grid;gap:14px}
+.feature{display:flex;align-items:center;gap:12px;color:#eeeaff;font-size:14px}
+.feature-icon{
+  width:32px;height:32px;border-radius:10px;
+  display:grid;place-items:center;
+  background:rgba(255,255,255,.13);
+}
+.brand-footer{font-size:12px;color:#c9c4e8}
+.form-panel{
+  padding:55px 52px;
+  display:flex;flex-direction:column;justify-content:center;
+}
+.form-panel h2{font-size:29px;margin:0 0 9px;color:var(--navy)}
+.subtitle{color:var(--muted);font-size:14px;line-height:1.6;margin:0 0 30px}
+.field{margin-bottom:19px}
+label{
+  display:block;font-size:13px;font-weight:700;
+  margin-bottom:9px;color:#33344b;
+}
+.input-wrap{position:relative}
+input{
+  width:100%;height:51px;border:1px solid var(--border);
+  border-radius:12px;padding:0 15px;
+  font-size:14px;outline:none;background:#fff;
+  transition:.2s;
+}
+input:focus{
+  border-color:var(--purple);
+  box-shadow:0 0 0 3px rgba(118,87,232,.11);
+}
+.password-input{padding-right:65px}
+.toggle-password{
+  position:absolute;right:12px;top:50%;
+  transform:translateY(-50%);border:0;background:none;
+  color:var(--purple);font-size:12px;font-weight:700;
+  cursor:pointer;padding:8px;
+}
+.form-options{
+  display:flex;justify-content:space-between;align-items:center;
+  gap:10px;margin:2px 0 23px;font-size:12px;
+}
+.remember{display:flex;align-items:center;gap:7px;color:var(--muted)}
+.remember input{width:15px;height:15px;accent-color:var(--purple)}
+a{color:var(--purple);text-decoration:none;font-weight:700}
+a:hover{text-decoration:underline}
+.submit-btn{
+  width:100%;height:52px;border:0;border-radius:12px;
+  color:#fff;font-size:15px;font-weight:700;cursor:pointer;
+  background:linear-gradient(100deg,#6044d5,#9270f5);
+  box-shadow:0 10px 22px rgba(104,76,213,.22);
+  transition:.2s;
+}
+.submit-btn:hover{transform:translateY(-1px);filter:brightness(1.04)}
+.message{
+  display:none;margin-top:15px;padding:12px 14px;
+  border-radius:10px;font-size:13px;line-height:1.5;
+  background:#fff4e5;color:#885400;
+}
+.bottom-text{text-align:center;color:var(--muted);font-size:13px;margin-top:25px}
+.security-note{
+  display:flex;justify-content:center;align-items:center;
+  gap:7px;color:#9295a8;font-size:11px;margin-top:28px;
+}
+@media(max-width:760px){
+  body{padding:14px;align-items:flex-start}
+  .page{grid-template-columns:1fr;max-width:480px;min-height:auto;border-radius:20px}
+  .brand-panel{padding:25px 25px 28px;min-height:220px}
+  .brand-copy{margin-top:28px}
+  .brand-copy h1{font-size:26px;margin:9px 0}
+  .brand-copy p{font-size:13px;margin:0}
+  .features,.brand-footer{display:none}
+  .logo{font-size:20px}
+  .logo-mark{width:39px;height:39px}
+  .form-panel{padding:32px 25px 35px}
+  .form-panel h2{font-size:25px}
+  .subtitle{margin-bottom:24px}
+}
+</style>
+</head>
+<body>
+
+<main class="page">
+  <section class="brand-panel">
+    <div class="brand">
+      <div class="logo">
+        <div class="logo-mark">K</div>
+        <span>KistiSheba</span>
+      </div>
+    </div>
+
+    <div class="brand-copy">
+      <div class="eyebrow">Smart showroom management</div>
+      <h1>Manage your business with confidence.</h1>
+      <p>
+        A smarter way to manage showroom sales, installments,
+        customers, staff and payments — all in one place.
+      </p>
+      <div class="features">
+        <div class="feature"><span class="feature-icon">✓</span> Installment and payment management</div>
+        <div class="feature"><span class="feature-icon">✓</span> Showroom and staff management</div>
+        <div class="feature"><span class="feature-icon">✓</span> Secure customer records</div>
+      </div>
+    </div>
+
+    <div class="brand-footer">© <span id="year"></span> KistiSheba. All rights reserved.</div>
+  </section>
+
+  <section class="form-panel">
+    <h2>Welcome Back</h2>
+    <p class="subtitle">Sign in to continue to your KistiSheba account.</p>
+
+    <form id="loginForm" novalidate>
+      <div class="field">
+        <label for="userId">User ID</label>
+        <input
+          id="userId"
+          name="userId"
+          type="text"
+          placeholder="Enter your User ID"
+          autocomplete="username"
+          required
+        >
+      </div>
+
+      <div class="field">
+        <label for="password">Password</label>
+        <div class="input-wrap">
+          <input
+            class="password-input"
+            id="password"
+            name="password"
+            type="password"
+            placeholder="Enter your password"
+            autocomplete="current-password"
+            required
+          >
+          <button class="toggle-password" type="button" id="togglePassword">SHOW</button>
+        </div>
+      </div>
+
+      <div class="form-options">
+        <label class="remember">
+          <input type="checkbox" id="rememberMe">
+          Remember me
+        </label>
+        <a href="#" id="forgotPassword">Forgot password?</a>
+      </div>
+
+      <button class="submit-btn" type="submit">Sign In →</button>
+      <div class="message" id="message" role="status"></div>
+    </form>
+
+    <div class="bottom-text">
+      New showroom?
+      <a href="register.html">Create an account</a>
+    </div>
+
+    <div class="security-note">🔒 Secure account access</div>
+  </section>
+</main>
+
+<script>
+"use strict";
+
+document.getElementById("year").textContent = new Date().getFullYear();
+
+const passwordInput = document.getElementById("password");
+const togglePassword = document.getElementById("togglePassword");
+const loginForm = document.getElementById("loginForm");
+const message = document.getElementById("message");
+
+togglePassword.addEventListener("click", () => {
+  const isHidden = passwordInput.type === "password";
+  passwordInput.type = isHidden ? "text" : "password";
+  togglePassword.textContent = isHidden ? "HIDE" : "SHOW";
+});
+
+loginForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+
+  const userId = document.getElementById("userId").value.trim();
+  const password = passwordInput.value;
+
+  message.style.display = "block";
+
+  if (!userId || !password) {
+    message.textContent = "Please enter both your User ID and password.";
+    return;
+  }
+
+  message.textContent =
+    "The login screen is ready. Backend authentication will be connected in the next integration step.";
+});
+
+document.getElementById("forgotPassword").addEventListener("click", (event) => {
+  event.preventDefault();
+  message.style.display = "block";
+  message.textContent = "Password recovery with email OTP will be connected after the backend integration.";
+});
+</script>
+
+</body>
+</html>
